@@ -1,5 +1,5 @@
 // Contas do PIT/RAD. Sem tela e sem rede, para poder testar.
-import { SEMANAS, PERFIS, EIXOS, porId } from './regras.js';
+import { SEMANAS, PERFIS, EIXOS, CATALOGO, porId, TIPOS_AMPLIADO, TIPOS_INOVACAO, INCISOS, ITEM_DO_TIPO } from './regras.js';
 
 export const arred = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const fmt = (n) => arred(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -17,6 +17,9 @@ export const semanal = (horasNoSemestre) => arred(horasNoSemestre / SEMANAS);
 export const ID_SEMESTRE = /^20\d{2}\.[12]$/;
 export const proximoId = (id) => { const [a, s] = id.split('.').map(Number); return s === 1 ? `${a}.2` : `${a + 1}.1`; };
 export const normaDe = (id) => (Number(id.slice(0, 4)) >= 2023 ? '779' : '194');
+
+// O RAD só existe para o PIT aprovado (IN 01/2022, art. 6º, §1º). A partir daí o PIT fica travado.
+export const pitAprovado = (s) => ['aprovado', 'homologado'].includes(s.pit);
 
 const doTipo = (s, tipo) => s.atividades.filter((a) => a.tipo === tipo);
 // Paga (art. 47) ou deixada fora do plano: aparece na lista, mas não soma nem precisa de comprovante.
@@ -48,10 +51,10 @@ export function auditar(s, regime = 40) {
     add('dica', 'Este semestre segue a Res. 194/2018. Aqui a plataforma só confere a soma e os comprovantes; confira os limites com a DE.', 'Res. 779/2022, art. 55, p. 16');
   } else {
     const pf = PERFIS[s.perfil] || PERFIS.geral;
-    if (pf.regime !== regime) add('erro', `O perfil escolhido é de ${pf.regime}h, e o seu regime é de ${regime}h.`, pf.ref);
+    if (pf.regime !== regime) add('erro', `O grupo escolhido é de ${pf.regime}h, e o seu regime é de ${regime}h.`, pf.ref);
     const faixa = (nome, v, [min, max]) => {
-      if (v < min) add('alerta', `${nome}: ${fmt(v)}h, abaixo do mínimo de ${min}h do perfil.`, pf.ref);
-      if (v > max) add('alerta', `${nome}: ${fmt(v)}h, acima do máximo de ${max}h do perfil.`, pf.ref);
+      if (v < min) add('alerta', `${nome}: ${fmt(v)}h, abaixo do mínimo de ${min}h do grupo.`, pf.ref);
+      if (v > max) add('alerta', `${nome}: ${fmt(v)}h, acima do máximo de ${max}h do grupo.`, pf.ref);
     };
     faixa('Aulas', t.aulas, pf.aulas);
     faixa('Preparação', t.preparacao, pf.preparacao);
@@ -67,9 +70,16 @@ export function auditar(s, regime = 40) {
       const total = soma(hs, (h) => h);
       if (hs.length > 1 && total > porId[id].max && hs.every((h) => h <= porId[id].max)) add('alerta', `${porId[id].nome}: ${hs.length} lançamentos somam ${fmt(total)}h e o limite é ${fmt(porId[id].max)}h. Confirme com a DE se o limite vale por atividade.`, porId[id].ref);
     }
-    const ext = s.atividades.filter((a) => a.eixo === 'extensao' && entra(a));
-    if (s.perfil === 'geral' && (ext.length > 2 || ext.some((a) => a.tipo === 'ext-coordenacao'))) add('dica', 'Sua extensão pode dar direito a um perfil com menos aulas. Veja os perfis.', 'Res. 779/2022, art. 23, §§1º e 2º, p. 11');
+    const cabe = grupoIndicado(s); const ordemGrupo = ['geral', 'ampliado', 'inovacao']; const [atual, ideal] = [ordemGrupo.indexOf(s.perfil), ordemGrupo.indexOf(cabe)];
+    if (atual >= 0 && ideal > atual) add('dica', `Pelas atividades lançadas, você pode se enquadrar no grupo ${PERFIS[cabe].nome}.`, PERFIS[cabe].ref);
+    if (atual > ideal && s.atividades.length > 3) add('alerta', `Nenhuma atividade lançada justifica o grupo ${pf.nome}.`, pf.ref);
   }
+  for (const a of s.atividades.filter(entra)) {
+    const c = porId[a.tipo]; if (incisoDe(s, a) != null || (s.norma === '779' && c?.eixo === a.eixo)) { if (s.norma === '779' && a.eixo === 'pesquisa' && GESTAO_DE_PESQUISA.includes(a.tipo)) add('alerta', `${a.titulo}: a resolução manda registrar em Gestão, mas a IN lista em Pesquisa. Confirme o eixo com a DE.`, 'Res. 779/2022, art. 13, parágrafo único, p. 7', a.id); continue; }
+    add('alerta', c && c.eixo !== a.eixo ? `${a.titulo}: no formulário, este tipo fica em ${EIXOS[c.eixo].nome}. Troque o eixo ou o tipo.` : `${a.titulo}: não tem item no formulário. Escolha o inciso em Editar ou confirme com a DE onde lançar.`, 'Res. 779/2022, art. 34, p. 14', a.id);
+  }
+  const quebradas = s.atividades.filter((a) => entra(a) && a.horas % 1).length;
+  if (quebradas) add('dica', `${quebradas > 1 ? `${quebradas} atividades têm` : '1 atividade tem'} fração de hora. Nos PITs já enviados, o SIGAA mostra só horas inteiras.`);
   for (const a of s.atividades.filter((i) => !i.fora)) {
     if (a.remunerada && a.tipo !== 'produtividade') add('dica', `${a.titulo}: atividade paga, fora da soma.`, 'Res. 779/2022, art. 47, p. 15', a.id);
     else if (a.horas == null) add('alerta', `${a.titulo}: falta definir as horas.`, porId[a.tipo]?.ref, a.id);
@@ -80,15 +90,48 @@ export function auditar(s, regime = 40) {
   return r.sort((a, b) => ordem[a.nivel] - ordem[b.nivel]);
 }
 
-export function auditarRad(s) {
+export function auditarProvas(s) {
   if (s.situacao === 'afastamento') return s.arquivosAfastamento?.length ? [] : [{ nivel: 'erro', texto: 'Falta vincular o arquivo da portaria de afastamento.' }];
   const r = [];
   for (const a of s.atividades) {
     if (!entra(a)) continue;
     if (a.prova !== 'ok') r.push({ nivel: a.prova === 'parcial' ? 'alerta' : 'erro', texto: `${a.titulo}: ${a.prova === 'parcial' ? 'comprovante incompleto' : 'sem comprovante'}.`, ref: porId[a.tipo]?.ref, ativ: a.id });
-    if (a.executado != null && a.horas != null && a.executado < a.horas && !a.justificativa?.trim()) r.push({ nivel: 'alerta', texto: `${a.titulo}: você fez menos do que planejou. Escreva a justificativa.`, ref: 'Res. 779/2022, art. 38, p. 14', ativ: a.id });
   }
   return r;
+}
+// RAD = comparação do executado com o PIT aprovado.
+export function auditarRad(s) {
+  const r = auditarProvas(s); if (s.situacao === 'afastamento') return r;
+  const semHoras = s.atividades.filter((i) => entra(i) && i.horas != null && i.executado == null);
+  if (semHoras.length > 1) r.unshift({ nivel: 'erro', texto: `Informe as horas executadas em ${semHoras.length} atividades.`, ref: 'IN 01/2022, art. 6º, p. 4', ativ: semHoras[0].id });
+  for (const a of s.atividades.filter((i) => entra(i) && i.horas != null)) {
+    const p = (texto, nivel = 'alerta') => r.push({ nivel, texto: `${a.titulo}: ${texto}`, ref: 'IN 01/2022, art. 6º, p. 4', ativ: a.id });
+    if (a.executado == null) { if (semHoras.length === 1) p('informe as horas executadas.', 'erro'); }
+    else if (a.executado > a.horas) p(`executado acima do PIT aprovado em ${fmt(a.executado - a.horas)}h.`);
+    else if (a.executado < a.horas && !a.justificativa?.trim()) p(`faltaram ${fmt(a.horas - a.executado)}h. Escreva a justificativa.`);
+  }
+  return r;
+}
+
+export function grupoIndicado(s) {
+  const l = s.atividades.filter(entra); const ext = l.filter((a) => a.eixo === 'extensao'); const coordena = ext.some((a) => a.tipo === 'ext-coordenacao');
+  if ((ext.length > 2 && coordena) || l.some((a) => TIPOS_INOVACAO.includes(a.tipo))) return 'inovacao';
+  return l.some((a) => TIPOS_AMPLIADO.includes(a.tipo)) ? 'ampliado' : 'geral';
+}
+
+// Memória de cálculo: cada linha mostra a conta com os números do semestre. ok: null quando não há limite a conferir.
+export function memoria(s, regime = 40) {
+  const t = totais(s); const f = s.norma === '779' ? PERFIS[s.perfil] : null; const vale = s.turmas.filter((x) => x.conta);
+  const dentro = (v, [a, b]) => v >= a && v <= b; const faixa = (x) => (f ? `${x[0]} a ${x[1]}h` : ''); const ref = f?.ref || '';
+  const demais = s.atividades.filter((a) => entra(a) && !['aulas', 'preparacao', 'reunioes'].includes(a.tipo) && a.horas); const resto = soma(demais, horasDe); const ch = soma(vale, (x) => x.chSemestre);
+  const livre = f?.reunioes == null || s.perfil === 'cd12';
+  return [
+    { nome: 'Aulas', conta: vale.length && horasTurmas(s) === t.aulas ? `${fmt(ch)}h das turmas ÷ ${SEMANAS} semanas = ${fmt(ch / SEMANAS)}h${arred(ch / SEMANAS) === t.aulas ? '' : `, arredondado para ${fmt(t.aulas)}h`}` : 'horas informadas no PIT', valor: t.aulas, limite: f ? faixa(f.aulas) : '', ok: f ? dentro(t.aulas, f.aulas) : null, ref },
+    { nome: 'Preparação e atendimento', conta: `aulas − reuniões = ${fmt(t.aulas)}h − ${fmt(t.reunioes)}h = ${fmt(preparacaoIdeal(s))}h`, valor: t.preparacao, limite: f ? faixa(f.preparacao) : '', ok: f ? dentro(t.preparacao, f.preparacao) && preparacaoIdeal(s) === t.preparacao : null, ref: f ? 'IN 01/2022, art. 15, §1º, p. 10' : '' },
+    { nome: 'Reuniões', conta: 'horas informadas no PIT', valor: t.reunioes, limite: livre ? '' : `até ${f.reunioes}h`, ok: livre ? null : t.reunioes <= f.reunioes, ref },
+    { nome: 'Demais atividades', conta: demais.length ? `${demais.map((a) => fmt(a.horas)).join(' + ')} = ${fmt(resto)}h` : 'nenhuma lançada', valor: resto, limite: f ? faixa(f.restante) : '', ok: f ? dentro(resto, f.restante) : null, ref },
+    { nome: 'Total semanal', conta: `${[t.aulas, t.preparacao, t.reunioes, resto].map(fmt).join(' + ')} = ${fmt(t.planejado)}h`, valor: t.planejado, limite: `${regime}h`, ok: t.planejado === regime, ref: 'IN 01/2022, art. 4º, p. 3' },
+  ];
 }
 
 // "Fechar a conta": preparação = aulas - reuniões (IN, art. 15, §1º).
@@ -96,23 +139,38 @@ export function preparacaoIdeal(s) {
   const t = totais(s); return Math.max(0, arred(t.aulas - t.reunioes));
 }
 
-// Uma peça por hora. Cada peça lista as frações que a ocupam, na ordem dos eixos.
+// Uma peça por hora: vale a atividade que ocupa o meio daquela hora. Sem atividade, null.
 export function pecas(s, regime = 40) {
   const fila = Object.keys(EIXOS).flatMap((x) => s.atividades.filter((a) => a.eixo === x && horasDe(a) > 0));
-  const n = Math.max(regime, Math.ceil(totais(s).planejado - 0.001));
-  const lista = Array.from({ length: n }, () => []);
-  let pos = 0;
-  for (const a of fila) {
-    let resta = horasDe(a);
-    while (resta > 0.001) {
-      const i = Math.floor(pos + 0.0001); const ini = Math.max(0, pos - i); const parte = Math.min(resta, 1 - ini);
-      if (!lista[i]) break;
-      lista[i].push({ id: a.id, eixo: a.eixo, titulo: a.titulo, ini: arred(ini), parte: arred(parte), pronta: a.prova === 'ok', certa: a.certeza !== 'confirmar' });
-      pos += parte; resta -= parte;
-    }
-  }
-  return lista;
+  let fim = 0; const ate = fila.map((a) => (fim += horasDe(a)));
+  return Array.from({ length: Math.max(regime, Math.round(fim)) }, (_, i) => fila[ate.findIndex((f) => i + 0.5 < f + 0.001)] || null);
 }
+
+const ROMANO = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII'];
+const GESTAO_DE_PESQUISA = ['maker', 'comite-presidente']; // Res. 779/2022, art. 13, parágrafo único
+// Número do inciso em que a atividade entra no SIGAA. null: não há inciso para ela neste eixo.
+function incisoDe(s, a) {
+  if (a.tipo === 'outra') return a.inciso && a.inciso <= INCISOS[s.norma][a.eixo][1].length ? a.inciso : null;
+  if (s.norma === '194' && a.tipo === 'preparacao' && /^atendimento/i.test(a.titulo)) return 6;
+  if (a.eixo === 'gestao' && GESTAO_DE_PESQUISA.includes(a.tipo)) return s.norma === '194' ? 2 : 3;
+  return porId[a.tipo]?.eixo === a.eixo ? ITEM_DO_TIPO[s.norma][a.tipo] ?? null : null;
+}
+// "Atividades Definidas" de um eixo, na ordem do formulário, com as atividades e turmas dentro de cada item.
+export function itensDoEixo(s, eixo) {
+  const [art, textos] = INCISOS[s.norma][eixo]; const ativs = s.atividades.filter((a) => a.eixo === eixo); const res = s.norma === '194' ? 'Res. 194/2018' : 'Res. 779/2022';
+  const mk = (chave, ref, texto, l, tipo, inciso) => ({ chave, ref, texto, tipo, inciso, ativs: l, horas: soma(l, horasDe), executado: soma(l.filter(entra), (a) => a.executado) });
+  const itens = textos.map((t, i) => { const [texto, ref] = Array.isArray(t) ? t : [t, `${art} - ${ROMANO[i + 1]}`]; return mk(`${eixo}-${i + 1}`, `${res} - ${ref}`, texto, ativs.filter((a) => incisoDe(s, a) === i + 1), CATALOGO.find((c) => c.eixo === eixo && ITEM_DO_TIPO[s.norma][c.id] === i + 1)?.id, i + 1); });
+  const soltos = ativs.filter((a) => incisoDe(s, a) == null); const naIN = (a) => s.norma === '779' && porId[a.tipo]?.eixo === eixo;
+  for (const c of new Set(soltos.filter(naIN).map((a) => a.tipo))) itens.push(mk(`${eixo}-${c}`, porId[c].ref, porId[c].nome, soltos.filter((a) => a.tipo === c), c));
+  const resto = soltos.filter((a) => !naIN(a)); if (resto.length) itens.push(mk(`${eixo}-sem`, '', 'Sem item correspondente no formulário', resto));
+  return itens;
+}
+export const incisosDo = (norma, eixo) => { const [art, l] = INCISOS[norma][eixo]; return l.map((t, i) => [i + 1, Array.isArray(t) ? `${t[1]}, ${t[0]}` : `${art}, ${ROMANO[i + 1]}: ${t}`]); };
+export const nomeTurma = (s, t) => `[SIGAA] ${t.turma} (${s.id.replace('.', '/')}) ${[t.codigo, t.disciplina].filter(Boolean).join(' - ')} (${fmt(t.chSemestre)} H/R dedicadas no período)`.replace(/ +/g, ' ');
+// O SIGAA só mostra a hora por item. O que foi feito em cada item vai no campo Observações.
+export const obsSugerida = (s, eixo) => itensDoEixo(s, eixo).map((i) => [i, i.ativs.filter((a) => entra(a) && a.horas && !['aulas', 'preparacao', 'reunioes'].includes(a.tipo))]).filter(([, l]) => l.length)
+  .map(([i, l]) => `${i.ref.split(' - ').slice(1).join(', ') || 'Outras'}: ${l.map((a) => `${a.titulo} (${fmt(a.horas)}h)`).join('; ')}.`).join('\n');
+export const obsRad = (s, eixo) => [s.obs?.[`rad-${eixo}`], ...s.atividades.filter((a) => a.eixo === eixo && entra(a) && a.justificativa?.trim()).map((a) => `${a.titulo}: ${a.justificativa.trim()}`)].filter(Boolean).join('\n');
 
 export function prazos(s, seguinte) {
   const mais = (iso, d) => { if (!iso) return null; const x = new Date(iso + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };

@@ -1,6 +1,6 @@
-import { EIXOS, PERFIS, CATALOGO, porId, CHECKLIST, DUVIDAS, PASTA_AFASTAMENTO } from './regras.js';
-import { fmt, entra, numero, semanal, totais, auditar, auditarRad, preparacaoIdeal, proximoId, prazos, buscar, ID_SEMESTRE, normaDe, arred } from './calculo.js';
-import { estado, cfg, salvarCfg, carregar, guardar, marcarMudanca, normalizar, semestre, atividade, turma, vazio, novoId, recalcularAulas, aulasAutomaticas, decidirSincronia, apagarDaqui, ESTADOS, CHAVE } from './estado.js';
+import { EIXOS, PERFIS, REGIMES, CALCULOS, perfisDo, CATALOGO, porId, CHECKLIST, DUVIDAS, PASTA_AFASTAMENTO } from './regras.js';
+import { fmt, entra, numero, semanal, totais, auditar, auditarRad, auditarProvas, pitAprovado, memoria, horasTurmas, preparacaoIdeal, itensDoEixo, incisosDo, obsSugerida, obsRad, nomeTurma, proximoId, prazos, buscar, ID_SEMESTRE, normaDe, arred } from './calculo.js';
+import { estado, cfg, salvarCfg, carregar, guardar, marcarMudanca, normalizar, semestre, atividade, formacao, NIVEIS, turma, vazio, novoId, recalcularAulas, aulasAutomaticas, decidirSincronia, apagarDaqui, ESTADOS, CHAVE } from './estado.js';
 import { criarDrive, criarLocal, temPastaLocal, pastaGuardada, pastasDe } from './pastas.js';
 import { ladrilhos, motivo } from './ladrilhos.js';
 import { minutas } from './minutas.js';
@@ -22,7 +22,8 @@ const noPlano = (s, x) => s.atividades.filter((a) => a.eixo === x && entra(a));
 const h = (v) => (v == null ? 'a definir' : `${fmt(v)}h`);
 const dataBR = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
-const RAMO = { rascunho: 'em preparo', enviado: 'enviado', homologado: 'homologado' };
+const RAMO = { rascunho: 'em preenchimento', enviado: 'cadastrado', aprovado: 'aprovado', homologado: 'homologado' };
+const SITUACAO = { rascunho: 'Em preenchimento', enviado: 'Cadastrado, aguardando análise', aprovado: 'Aprovado pela Coordenação', homologado: 'Homologado pela Diretoria' };
 
 /* ---------- avisos e diálogo ---------- */
 function avisar(texto, { erro = false, desfazer } = {}) {
@@ -123,83 +124,132 @@ function resultadoSimulador() {
   const x = planoSimulado();
   return html`${cru(ladrilhos(x.s, { cols: 10, regime: x.f.regime }))}<p class="conta" aria-live="polite"><b>${x.aulas}</b> aulas + <b>${x.prep}</b> preparação + <b>${x.reun}</b> reuniões + <b>${x.resto}</b> ${x.f.regime === 20 ? 'outras' : 'para projetos, pesquisa, extensão e gestão'} = <b>${x.f.regime}h</b></p>`;
 }
-const simulador = () => { const f = PERFIS[ui.simPerfil]; const v = Math.min(f.aulas[1], Math.max(f.aulas[0], ui.simAulas)); return html`<div class="simulador"><div class="sim-campos"><label>Perfil<select id="sim-perfil" data-campo="sim:perfil">${opcoes(PERFIS_SIM.map(([k, i]) => [k, i.nome]), ui.simPerfil)}</select></label><label for="sim-aulas">Horas de aula por semana <output id="sim-valor">${v}h</output><input id="sim-aulas" type="range" min="${f.aulas[0]}" max="${f.aulas[1]}" step="1" value="${v}"></label><p>${f.quando}</p><p class="fonte">${f.ref}</p></div><div id="sim-saida">${resultadoSimulador()}</div></div>`; };
+const simulador = () => { const f = PERFIS[ui.simPerfil]; const v = Math.min(f.aulas[1], Math.max(f.aulas[0], ui.simAulas)); return html`<div class="simulador"><div class="sim-campos"><label>Grupo<select id="sim-perfil" data-campo="sim:perfil">${opcoes(PERFIS_SIM.map(([k, i]) => [k, i.nome]), ui.simPerfil)}</select></label><label for="sim-aulas">Horas de aula por semana <output id="sim-valor">${v}h</output><input id="sim-aulas" type="range" min="${f.aulas[0]}" max="${f.aulas[1]}" step="1" value="${v}"></label><p>${f.quando}</p><p class="fonte">${f.ref}</p></div><div id="sim-saida">${resultadoSimulador()}</div></div>`; };
 
 /* ---------- telas ---------- */
 function telaBoasVindas() {
-  return html`<section class="palco abertura"><div class="abertura-texto"><h1>Quarenta horas, uma peça por vez.</h1>
-<p>Monte o PIT, guarde cada comprovante no lugar certo e chegue ao RAD com a soma fechada. As regras vêm da Resolução 779/2022 e da IN 01/2022.</p>
-<div class="acoes"><button type="button" class="botao claro" data-acao="comecar">Começar um plano</button><button type="button" class="botao contorno" data-acao="abrir-backup">Abrir meus dados</button></div></div>
+  return html`<section class="palco abertura"><div class="abertura-texto"><h1>Plano Individual de Trabalho e Relatório de Atividades Desenvolvidas</h1>
+<p>Primeiro você monta o PIT com as horas do semestre. Depois que ele é aprovado, o RAD compara o que foi planejado com o que foi executado e comprovado.</p>
+<div class="acoes"><button type="button" class="botao claro" data-acao="comecar">Criar PIT</button><button type="button" class="botao contorno" data-acao="abrir-backup">Abrir backup</button></div></div>
 <div class="abertura-peca" aria-hidden="true">${cru(ladrilhos(EXEMPLO, { cols: 8, animar: true }))}</div></section>
-<section class="bloco"><h2>Já uso a pasta PIT RAD</h2><p>Conecte a pasta e os semestres aparecem prontos, com os comprovantes ao lado de cada atividade.</p>${blocoConexoes()}</section>
-<section class="bloco"><h2>Experimente uma divisão de horas</h2>${simulador()}</section>`;
+<section class="bloco"><h2>Pasta PIT RAD</h2><p>Conecte a pasta para carregar os semestres e os comprovantes já guardados.</p>${blocoConexoes()}</section>
+<section class="bloco"><h2>Distribuição da carga horária semanal</h2>${simulador()}</section>`;
 }
 const EXEMPLO = { turmas: [], atividades: [['aulas', 14, 'ok'], ['preparacao', 12, 'ok'], ['reunioes', 2, 'falta'], ['proj-execucao', 4, 'ok'], ['part-evento', 1, 'falta'], ['ext-participacao', 4, 'ok'], ['comissao', 3, 'falta']].map(([tipo, horas, prova]) => atividade({ tipo, horas, prova })) };
 
 function telaPainel() {
   const { d } = estado; if (!d) return telaBoasVindas();
-  const abertos = d.semestres.filter((s) => s.rad !== 'homologado');
-  const provas = abertos.flatMap((s) => s.atividades.filter((a) => entra(a) && a.prova !== 'ok')).length; const pend = abertos.flatMap((s) => s.pendencias.filter((p) => !p.feito)).length;
-  const horas = abertos.filter((s) => s.situacao === 'atividade' && s.pit !== 'homologado' && totais(s).planejado !== regime()).length;
-  return html`<section class="palco painel-topo"><div><h1>${d.docente.nome ? `Semestres de ${d.docente.nome.split(' ')[0]}` : 'Meus semestres'}</h1>
-<p>${abertos.length ? `${plural(abertos.length, 'RAD ainda não foi homologado', 'RADs ainda não foram homologados')}.` : 'Todos os RADs estão homologados.'}</p></div>
-<dl class="numeros"><div><dt>planos sem fechar ${regime()}h</dt><dd>${horas}</dd></div><div><dt>comprovantes por completar</dt><dd>${provas}</dd></div><div><dt>pendências abertas</dt><dd>${pend}</dd></div></dl></section>
-<div class="barra"><h2>Linha do tempo</h2><button type="button" class="botao" data-acao="novo-semestre">Novo semestre</button></div>
+  const pits = d.semestres.filter((s) => !pitAprovado(s)).length; const rads = d.semestres.filter((s) => pitAprovado(s) && s.rad !== 'homologado').length; const pend = d.semestres.flatMap((s) => s.pendencias.filter((p) => !p.feito)).length;
+  return html`<section class="palco painel-topo"><div><h1>Semestres</h1>
+<p>${[d.docente.nome, REGIMES[d.docente.tipoRegime].nome].filter(Boolean).join(', ')}</p></div>
+<dl class="numeros"><div><dt>${pits === 1 ? 'PIT sem aprovação' : 'PITs sem aprovação'}</dt><dd>${pits}</dd></div><div><dt>${rads === 1 ? 'RAD a concluir' : 'RADs a concluir'}</dt><dd>${rads}</dd></div><div><dt>pendências abertas</dt><dd>${pend}</dd></div></dl></section>
+<div class="barra">${legenda()}<button type="button" class="botao" data-acao="novo-semestre">Novo semestre</button></div>
 ${ui.extras.length ? html`<div class="faixa-aviso"><p>A pasta tem semestres que ainda não estão aqui: ${ui.extras.join(', ')}.</p><button type="button" class="botao leve" data-acao="trazer-extras">Escolher quais trazer</button></div>` : ''}
-${d.semestres.length ? html`<ol class="linha">${[...d.semestres].reverse().map(linhaSemestre)}</ol>${legenda()}<p class="nota-legenda">Contorno: hora planejada. Peça decorada: hora comprovada. Tracejado: falta confirmar.</p>` : html`<p class="vazio">Nenhum semestre ainda. Crie o primeiro para começar o plano.</p>`}`;
+${d.semestres.length ? html`<ol class="linha">${[...d.semestres].reverse().map(linhaSemestre)}</ol><p class="nota-legenda">Cada quadrado é 1 hora por semana. Contorno: planejada. Tracejado: a confirmar. Preenchido: comprovada.</p>` : html`<p class="vazio">Nenhum semestre ainda. Crie o primeiro para montar o PIT.</p>`}`;
 }
 function linhaSemestre(s) {
-  const t = totais(s); const af = s.situacao === 'afastamento'; const pend = s.pendencias.filter((p) => !p.feito).length;
+  const t = totais(s); const af = s.situacao === 'afastamento'; const pend = s.pendencias.filter((p) => !p.feito).length; const ok = pitAprovado(s);
   const pz = prazos(s, sem(proximoId(s.id)));
-  return html`<li><a class="semestre" href="#/s/${s.id}/${s.pit === 'homologado' ? 'rad' : 'pit'}"><span class="num">${s.id}</span>
+  return html`<li><a class="semestre" href="#/s/${s.id}/${ok ? 'rad' : 'pit'}"><span class="num">${s.id}</span>
 <span class="sem-pecas">${af ? html`<span class="afastado">Afastamento${s.portaria ? `: ${s.portaria}` : ''}</span>` : cru(ladrilhos(s, { cols: 20, regime: regime(), mini: true }))}</span>
-<span class="sem-info"><b>${af ? 'Só a portaria' : `${fmt(t.planejado)}h de ${regime()}h`}</b><span>PIT ${RAMO[s.pit]}${pz.pit && s.pit !== 'homologado' ? `, homologar até ${dataBR(pz.pit)}` : ''}</span><span>RAD ${RAMO[s.rad]}${pz.rad && s.rad !== 'homologado' ? `, homologar até ${dataBR(pz.rad)}` : ''}</span><span>${situacaoRad(s)}${pend ? `, ${plural(pend, 'pendência', 'pendências')}` : ''}</span></span></a></li>`;
+<span class="sem-info"><b>${af ? 'Só a portaria' : `${fmt(t.planejado)}h de ${regime()}h`}</b><span>PIT ${RAMO[s.pit]}${pz.pit && s.pit !== 'homologado' ? `, homologar até ${dataBR(pz.pit)}` : ''}</span><span>RAD ${ok ? RAMO[s.rad] : 'aguarda aprovação do PIT'}${ok && pz.rad && s.rad !== 'homologado' ? `, homologar até ${dataBR(pz.rad)}` : ''}</span><span>${situacaoRad(s)}</span>${pend ? html`<span>${plural(pend, 'pendência', 'pendências')}</span>` : ''}</span></a></li>`;
 }
 
-const ABAS = [['pit', 'PIT'], ['rad', 'RAD'], ['arquivos', 'Arquivos'], ['pendencias', 'Pendências'], ['folha', 'Folha para o SIGAA']];
+const ABAS = [['pit', 'PIT'], ['rad', 'RAD'], ['comprovantes', 'Comprovação'], ['calculo', 'Cálculo'], ['pendencias', 'Pendências'], ['folha', 'Impressão']];
 function telaSemestre({ s, id, aba }) {
   if (!s) return html`<section class="bloco"><h1>Semestre ${id} não encontrado</h1><p><a href="#/">Voltar aos semestres</a></p></section>`;
-  const corpo = { pit: abaPit, rad: abaRad, arquivos: abaArquivos, pendencias: abaPendencias, folha: abaFolha }[aba] || abaPit; const i = estado.d.semestres.indexOf(s);
+  const corpo = { pit: abaPit, calculo: abaCalculo, comprovantes: abaComprovantes, rad: abaRad, pendencias: abaPendencias, folha: abaFolha }[aba] || abaPit; const i = estado.d.semestres.indexOf(s);
   const [ant, seg] = [estado.d.semestres[i - 1], estado.d.semestres[i + 1]];
-  return html`<header class="cabeca"><h1><span class="num">${s.id}</span></h1><div class="cabeca-info"><p>${s.norma === '779' ? 'Res. 779/2022 e IN 01/2022' : 'Res. 194/2018 e IN 01/2018'}</p>
-<div class="estados"><label>PIT<select id="est-pit" data-campo="sem:pit">${opcoes(ESTADOS.map((e) => [e, RAMO[e]]), s.pit)}</select></label><label>RAD<select id="est-rad" data-campo="sem:rad">${opcoes(ESTADOS.map((e) => [e, RAMO[e]]), s.rad)}</select></label></div></div>
-<nav class="vizinhos" aria-label="Outros semestres">${ant ? html`<a href="#/s/${ant.id}/${aba}" aria-label="Semestre anterior, ${ant.id}">← ${ant.id}</a>` : ''}${seg ? html`<a href="#/s/${seg.id}/${aba}" aria-label="Próximo semestre, ${seg.id}">${seg.id} →</a>` : ''}</nav></header>
+  return html`<header class="cabeca"><h1><span class="num">${s.id}</span></h1><p>${s.norma === '779' ? 'Res. 779/2022 e IN 01/2022' : 'Res. 194/2018 e IN 01/2018'}</p>
+<nav class="vizinhos" aria-label="Outros semestres">${ant ? html`<a href="#/s/${ant.id}/${aba}" aria-label="Semestre anterior, ${ant.id}">← ${ant.id}</a>` : ''}${seg ? html`<a href="#/s/${seg.id}/${aba}" aria-label="Próximo semestre, ${seg.id}">${seg.id} →</a>` : ''}</nav>${etapas(s)}</header>
 <nav class="abas" aria-label="Partes do semestre">${ABAS.map(([k, n]) => html`<a href="#/s/${s.id}/${k}" ${k === aba ? cru('aria-current="page"') : ''}>${n}</a>`)}</nav>${corpo(s)}`;
+}
+// O caminho do documento no SIGAA, com a etapa atual.
+function etapas(s) {
+  const n = (v) => ESTADOS.indexOf(v); const nomes = ['PIT cadastrado', 'PIT aprovado', 'PIT homologado', 'RAD cadastrado', 'RAD aprovado', 'RAD homologado'];
+  const ok = nomes.map((_, i) => (i < 3 ? n(s.pit) > i : pitAprovado(s) && n(s.rad) > i - 3)); const atual = ok.indexOf(false);
+  return html`<ol class="etapas">${nomes.map((x, i) => html`<li style="--i:${i}" class="${ok[i] ? 'feita' : i === atual ? 'atual' : ''}" ${i === atual ? cru('aria-current="step"') : ''}><span>${x}</span>${ok[i] ? html`<span class="so-leitor">, concluída</span>` : ''}</li>`)}</ol>`;
 }
 function lateral(s, itens, titulo) {
   const t = totais(s); const primeira = !ui.animou.has(s.id); ui.animou.add(s.id);
-  return html`<aside class="lateral"><p class="soma"><strong>${fmt(t.planejado)}</strong><span>de ${regime()}h<br>${fmt(t.comprovado)}h comprovadas</span></p>
+  return html`<aside class="lateral"><p class="soma"><strong>${fmt(t.planejado)}</strong><span>de ${regime()} horas planejadas<br>${fmt(t.comprovado)}h comprovadas</span></p>
 ${cru(ladrilhos(s, { cols: 8, regime: regime(), animar: primeira }))}${legenda()}<h2>${titulo}</h2>${listaAuditoria(itens)}</aside>`;
 }
-function blocoAfastamento(s, rad) {
-  const arqs = s.arquivosAfastamento;
-  return html`<section class="bloco"><h2>Semestre de afastamento</h2><p>Preencha o PIT informando a condição e a portaria. Basta anexar a portaria de afastamento.</p><p class="fonte">IN 01/2022, art. 2º, §5º, p. 2</p>
-<div class="campos"><label>Portaria<input id="af-portaria" data-campo="sem:portaria" value="${s.portaria}"></label><label class="largo">Texto para o campo de observações<textarea id="af-texto" rows="4" data-campo="sem:textoAfastamento">${s.textoAfastamento}</textarea></label></div>
-<div class="acoes"><button type="button" class="botao leve" data-acao="copiar" data-texto="${s.textoAfastamento}">Copiar texto</button>${rad ? html`<button type="button" class="botao" data-acao="vincular" data-id="afastamento">Vincular a portaria</button>` : html`<button type="button" class="botao leve" data-acao="situacao" data-valor="atividade">Não estou afastado neste semestre</button>`}</div>
-${arqs.length ? chips(s, arqs, 'afastamento') : ''}${listaAuditoria([...auditar(s), ...(rad ? auditarRad(s) : [])])}</section>`;
+function blocoAfastamento(s, provas) {
+  const arqs = s.arquivosAfastamento; const trava = pitAprovado(s) ? cru('readonly') : '';
+  return html`<section class="bloco"><h2>Afastamento</h2><p>No afastamento por todo o semestre, o PIT informa a condição e a portaria. O comprovante é só a portaria.</p><p class="fonte">IN 01/2022, art. 2º, §5º, p. 2</p>
+${provas ? html`${arqs.length ? chips(s, arqs, 'afastamento') : ''}<div class="acoes"><button type="button" class="botao" data-acao="vincular" data-id="afastamento">Vincular a portaria</button></div>` : html`<div class="campos"><label class="largo">Portaria<input id="af-portaria" data-campo="sem:portaria" value="${s.portaria}" ${trava}></label><label class="largo">Texto para o campo de observações<textarea id="af-texto" rows="4" data-campo="sem:textoAfastamento" ${trava}>${s.textoAfastamento}</textarea></label></div>
+<div class="acoes"><button type="button" class="botao leve" data-acao="copiar" data-texto="${s.textoAfastamento}">Copiar texto</button>${trava ? '' : html`<button type="button" class="botao leve" data-acao="situacao" data-valor="atividade">Voltar para "em atividade"</button>`}</div>`}
+${listaAuditoria([...auditar(s), ...(provas ? auditarProvas(s) : [])])}</section>`;
 }
 
-function abaPit(s) {
-  if (s.situacao === 'afastamento') return blocoAfastamento(s, false);
-  const f = PERFIS[s.perfil]; const ideal = preparacaoIdeal(s); const t = totais(s); const falta = arred(regime() - t.planejado);
-  return html`<div class="duas"><div class="principal">
-<section class="bloco"><h2>Perfil e datas</h2><div class="campos">${s.norma === '779' ? html`<label class="largo">Perfil de atuação<select id="perfil" data-campo="sem:perfil">${opcoes(Object.entries(PERFIS).map(([k, p]) => [k, p.nome]), s.perfil)}</select></label>` : ''}<label>Início do semestre letivo<input id="inicio" type="date" data-campo="sem:inicio" value="${s.inicio}"></label></div>
-${s.norma === '779' ? html`${faixaPerfil(f)}<p>${f.quando} <span class="fonte">${f.ref}</span></p>` : html`<p>Neste semestre valem a Res. 194/2018 e a IN 01/2018. Confirme os limites com a Direção de Ensino.</p>`}
-<p><button type="button" class="link" data-acao="situacao" data-valor="afastamento">Estou afastado neste semestre inteiro</button></p></section>
-<section class="bloco"><div class="barra"><h2>Turmas</h2><button type="button" class="botao leve" data-acao="nova-turma">Adicionar turma</button></div>
-${s.turmas.length ? html`<div class="rolar" tabindex="0" role="region" aria-label="Tabela de turmas"><table class="tabela"><thead><tr><th>Soma</th><th>Disciplina e turma</th><th>CH no semestre</th><th>Por semana</th><th><span class="so-leitor">Ações</span></th></tr></thead><tbody>${s.turmas.map((x) => html`<tr class="${x.conta ? '' : 'fora'}"><td><input type="checkbox" id="tc-${x.id}" data-campo="turma:${x.id}:conta" ${x.conta ? cru('checked') : ''} aria-label="Somar ${x.disciplina} ${x.turma}"></td><td><b>${x.disciplina}</b> ${x.turma}<small>${[x.codigo, x.chTotal && `CH total ${x.chTotal}`, x.obs].filter(Boolean).join('. ')}</small></td><td>${fmt(x.chSemestre)}h</td><td>${fmt(semanal(x.chSemestre))}h</td><td><button type="button" class="link" data-acao="editar-turma" data-id="${x.id}">Editar</button></td></tr>`)}</tbody></table></div><p class="nota">Turma anual entra com metade da carga horária em cada semestre. A soma das turmas marcadas vira a linha "Aulas".</p>` : html`<p class="vazio">Sem turmas cadastradas. Você também pode lançar as horas de aula direto nas atividades.</p>`}</section>
-<section class="bloco"><div class="barra"><h2>Atividades</h2><button type="button" class="botao" data-acao="nova-atividade">Adicionar atividade</button></div>
-${falta < 0 ? html`<p>Desmarque o que não vai lançar. A atividade continua aqui, mas sai da soma e do RAD.</p>` : ''}
-${s.norma === '779' && s.pit !== 'homologado' && ideal !== t.preparacao && t.aulas ? html`<div class="faixa-aviso"><p>Para igualar as aulas, a preparação deve ter ${fmt(ideal)}h.</p><button type="button" class="botao leve" data-acao="ajustar-preparacao">Ajustar preparação</button></div>` : ''}
-${Object.entries(EIXOS).map(([x, e]) => { const l = s.atividades.filter((a) => a.eixo === x); return html`<div class="eixo ${x}"><h3>${cru(motivo(x))}${e.nome}<span>${fmt(t.porEixo[x])}h</span></h3>${l.map((a) => linhaPit(s, a))}${l.length ? '' : html`<p class="vazio">Nenhuma atividade.</p>`}</div>`; })}
-${falta > 0 ? html`<p class="nota">Faltam ${fmt(falta)}h. Lance só o que você realmente vai fazer ou fez: cada linha precisará de comprovante no RAD.</p>` : ''}</section>
-<section class="bloco"><h2>Anotações do planejamento</h2><label class="so-leitor" for="notas">Anotações</label><textarea id="notas" rows="5" data-campo="sem:notas" placeholder="O que planejou, combinou ou quer lembrar">${s.notas}</textarea></section></div>
-${lateral(s, auditar(s, regime()), 'Conferência do plano')}</div>`;
+const travaEm = (sim) => (sim ? cru('disabled') : '');
+// Mesma ordem do formulário do SIGAA: dados, situação, formações e atividades por eixo.
+function secaoDados(s, d) {
+  const dc = estado.d.docente; const dado = (n, v) => html`<div><dt>${n}</dt><dd>${v || html`<a href="#/ajustes">Preencher em Ajustes</a>`}</dd></div>`;
+  return html`<section class="bloco"><h2>Dados do docente</h2><dl class="dados">${dado('Docente', [dc.siape, dc.nome].filter(Boolean).join(' - '))}${dado('Categoria funcional', 'Docente')}${dado('Cargo', dc.cargo)}</dl>
+<div class="campos"><label>Regime de trabalho<select id="regime" data-campo="doc:tipoRegime" ${d}>${opcoes(Object.entries(REGIMES).map(([k, r]) => [k, r.nome]), dc.tipoRegime)}</select></label><label>Início do semestre letivo<input id="inicio" type="date" data-campo="sem:inicio" value="${s.inicio}" ${d}></label></div>
+${s.situacao === 'afastamento' ? '' : html`<h3>Situação funcional</h3>${s.norma === '779' ? html`<p>Escolha o seu grupo. Os limites da conferência mudam junto.</p>${tabelaGrupos(s.perfil, { campo: 'sem:perfil', d })}` : html`<p>Este semestre segue a Res. 194/2018. A tabela de grupos da Res. 779/2022 vale a partir de 2023.</p>`}${d ? '' : html`<p><button type="button" class="link" data-acao="situacao" data-valor="afastamento">Informar afastamento por todo o semestre</button></p>`}`}</section>`;
 }
-function linhaPit(s, a) {
+function secaoSituacao(s, doc) {
+  const nome = doc.toUpperCase(); const campo = `parecer${doc === 'pit' ? 'Pit' : 'Rad'}`;
+  return html`<section class="bloco"><h2>Situação do ${nome} ${s.id.replace('.', ' / ')}</h2><div class="campos situacao"><label>Situação<select id="est-${doc}" data-campo="sem:${doc}">${opcoes(ESTADOS.map((e) => [e, SITUACAO[e]]), s[doc])}</select></label><label>Observação da análise<textarea id="parecer-${doc}" rows="1" data-campo="sem:${campo}" placeholder="Ex.: Aprovado em 09/12/2025 por...">${s[campo]}</textarea></label></div></section>`;
+}
+function secaoFormacoes(s, d) {
+  const l = estado.d.docente.formacoes;
+  return html`<section class="bloco"><div class="barra"><h2>Formações acadêmicas</h2>${d ? '' : html`<button type="button" class="botao leve" data-acao="nova-formacao">Adicionar formação</button>`}</div>
+<label class="em-linha">Houve mudança de formação?<select id="mudanca" data-campo="sem:mudancaFormacao" ${d}>${opcoes([['nao', 'Não'], ['sim', 'Sim']], s.mudancaFormacao ? 'sim' : 'nao')}</select></label>
+${l.length ? html`<div class="rolar" tabindex="0" role="region" aria-label="Formações acadêmicas"><table class="tabela"><thead><tr><th>Nível</th><th>Subtipo</th><th>Nome do curso</th><th><span class="so-leitor">Ações</span></th></tr></thead><tbody>${l.map((f) => html`<tr><td>${f.nivel}</td><td>${f.subtipo}</td><td>${f.curso}</td><td class="n">${d ? '' : html`<button type="button" class="link" data-acao="editar-formacao" data-id="${f.id}" aria-label="Editar ${f.nivel}, ${f.curso}">Editar</button>`}</td></tr>`)}</tbody></table></div>` : html`<p class="vazio">Nenhuma formação cadastrada.</p>`}</section>`;
+}
+const cabecaEixo = (x, valor, n = 3) => html`<h${n} class="faixa-eixo">${cru(motivo(x))}${EIXOS[x].nome}<span>${valor}</span></h${n}>`;
+const nomeItem = (i) => html`<p class="item-nome">${i.ref ? html`<b>${i.ref.replace(/^Res\. \d+\/\d+ - /, '').replace(' - ', ', ')}</b> ` : ''}${i.texto}</p>`;
+function campoObs(s, doc, x, d = '') {
+  const k = `${doc}-${x}`; const v = s.obs[k] || ''; const sug = !v && !d && obsSugerida(s, x);
+  return html`<div class="obs"><label for="obs-${k}">Observações</label><textarea id="obs-${k}" rows="1" data-campo="obs:${k}" ${d}>${v}</textarea>${sug ? html`<button type="button" class="link" data-acao="sugerir-obs" data-id="${k}">Preencher com a lista de atividades</button>` : ''}</div>`;
+}
+function abaPit(s) {
+  const trava = pitAprovado(s);
+  const aviso = trava ? html`<div class="faixa-aviso"><p>PIT ${RAMO[s.pit]}. Ele é a base do RAD e não pode mais ser alterado aqui. Para corrigir, mude a situação do PIT para "Em preenchimento".</p><a class="botao leve" href="#/s/${s.id}/rad">Ir para o RAD</a></div>` : '';
+  const d = travaEm(trava); const inicio = html`${aviso}${secaoDados(s, d)}${secaoSituacao(s, 'pit')}`;
+  if (s.situacao === 'afastamento') return html`<div class="principal">${inicio}${blocoAfastamento(s, false)}</div>`;
+  const ideal = preparacaoIdeal(s); const t = totais(s); const falta = arred(regime() - t.planejado);
+  return html`<div class="duas"><div class="principal">${inicio}${secaoFormacoes(s, d)}
+<section class="bloco"><div class="barra"><h2>Atividades planejadas</h2>${trava ? '' : html`<button type="button" class="botao" data-acao="nova-atividade">Adicionar atividade</button>`}</div>
+${falta < 0 && !trava ? html`<p>Desmarque o que não vai lançar. A atividade continua aqui, mas sai da soma e do RAD.</p>` : ''}
+${s.norma === '779' && !trava && ideal !== t.preparacao && t.aulas ? html`<div class="faixa-aviso"><p>Aulas menos reuniões dá ${fmt(ideal)}h de preparação. O plano tem ${fmt(t.preparacao)}h.</p><button type="button" class="botao leve" data-acao="ajustar-preparacao">Ajustar preparação</button></div>` : ''}
+${Object.keys(EIXOS).map((x) => eixoPit(s, x, d, t))}
+<p class="total-geral"><span>Total planejado</span><strong>${fmt(t.planejado)} horas/relógio</strong></p></section>
+<section class="bloco"><h2>Anotações</h2><p class="nota">Só para você. Não faz parte do formulário.</p><label class="so-leitor" for="notas">Anotações</label><textarea id="notas" rows="3" data-campo="sem:notas">${s.notas}</textarea></section></div>
+${lateral(s, auditar(s, regime()), 'Conferência do PIT')}</div>`;
+}
+function eixoPit(s, x, d, t) {
+  const itens = itensDoEixo(s, x); const usa = (i) => i.ativs.length || (i.tipo === 'aulas' && s.turmas.length); const usados = itens.filter(usa); const livres = itens.filter((i) => !usa(i));
+  return html`<div class="eixo ${x}">${cabecaEixo(x, `${fmt(t.porEixo[x])} horas/relógio`)}
+${usados.map((i) => html`<div class="item">${nomeItem(i)}<p class="item-horas">${fmt(i.horas)}h</p>${i.tipo === 'aulas' ? turmasPit(s, d) : ''}${i.ativs.map((a) => linhaPit(s, a, d))}</div>`)}${usados.length ? '' : html`<p class="vazio">Nenhuma atividade lançada.</p>`}
+${livres.length && !d ? html`<details class="livres" id="livres-${x}"><summary>${plural(livres.length, 'item sem horas', 'itens sem horas')}</summary><ul>${livres.map((i) => html`<li>${nomeItem(i)}<button type="button" class="link" data-acao="nova-atividade" data-tipo="${i.tipo || 'outra'}" data-eixo="${x}" data-inciso="${i.inciso || ''}" aria-label="Lançar horas em ${i.ref}">Lançar</button></li>`)}</ul></details>` : ''}${campoObs(s, 'pit', x, d)}</div>`;
+}
+const turmasPit = (s, d) => html`<ul class="turmas">${s.turmas.map((x) => html`<li class="${x.conta ? '' : 'fora'}"><input type="checkbox" id="tc-${x.id}" data-campo="turma:${x.id}:conta" ${x.conta ? cru('checked') : ''} ${d} aria-label="Somar ${x.disciplina} ${x.turma}"><p>${nomeTurma(s, x)}${x.obs ? html`<small>${frase(x.obs)}</small>` : ''}</p><span class="n">${fmt(semanal(x.chSemestre))}h</span>${d ? '' : html`<button type="button" class="link" data-acao="editar-turma" data-id="${x.id}" aria-label="Editar ${x.disciplina} ${x.turma}">Editar</button>`}</li>`)}</ul>${d ? '' : html`<p class="mais-turma"><button type="button" class="link" data-acao="nova-turma">Adicionar turma</button></p>`}`;
+const frase = (x) => { const y = String(x || '').trim(); return y && !/^\d/.test(y) ? y[0].toUpperCase() + y.slice(1) : y; };
+// Tabela do anexo da Res. 779/2022. Com campo, serve para escolher o grupo.
+function tabelaGrupos(atual, { campo, d = '' } = {}) {
+  const lista = campo ? perfisDo(regime()) : Object.entries(PERFIS); const faixa = (x) => (x[0] === x[1] ? `${x[0]}h` : `${x[0]} a ${x[1]}h`);
+  return html`<div class="rolar" tabindex="0" role="region" aria-label="Carga horária docente semanal"><table class="tabela grupos${campo ? ' escolher' : ''}"><caption>Carga horária docente semanal (Res. 779/2022, Anexo, p. 17 e 18)</caption><thead><tr>${campo ? html`<th><span class="so-leitor">Escolher</span></th>` : ''}<th>Grupo</th><th class="n">Aulas</th><th class="n">Preparação</th><th class="n">Reuniões</th><th class="n">Demais</th><th class="n">Total</th></tr></thead>
+<tbody>${lista.map(([k, f]) => { const gestao = k === 'cd12'; return html`<tr class="${campo && k === atual ? 'escolhido' : ''}">${campo ? html`<td><input type="radio" id="g-${k}" name="grupo" value="${k}" data-campo="${campo}" ${k === atual ? cru('checked') : ''} ${d}></td>` : ''}<td><label for="${campo ? `g-${k}` : ''}">${f.nome}</label><small>${f.quando}</small></td>${gestao ? html`<td class="n" colspan="4">até 40h de gestão</td>` : html`<td class="n">${faixa(f.aulas)}</td><td class="n">${faixa(f.preparacao)}</td><td class="n">${f.reunioes == null ? 'na preparação' : `até ${f.reunioes}h`}</td><td class="n">${f.restante[1] ? faixa(f.restante) : ''}</td>`}<td class="n">${f.regime}h</td></tr>`; })}</tbody></table></div>`;
+}
+function linhaPit(s, a, d) {
   const c = porId[a.tipo]; const auto = a.tipo === 'aulas' && aulasAutomaticas(s);
-  return html`<div class="ativ${entra(a) ? '' : ' fora'}" id="a-${a.id}"><input type="checkbox" id="f-${a.id}" data-campo="ativ:${a.id}:usar" aria-label="Incluir no plano: ${a.titulo}" ${a.fora ? '' : cru('checked')}><div class="ativ-nome"><b>${a.titulo}</b>${a.remunerada ? html`<span class="marca-texto">paga, não soma</span>` : ''}${a.fora ? html`<span class="marca-texto">fora do plano</span>` : a.certeza === 'confirmar' ? html`<span class="marca-texto">a confirmar</span>` : ''}<small>${[c && c.nome !== a.titulo ? c.nome : '', c?.max != null && s.norma === '779' ? `até ${fmt(c.max)}h` : '', a.base].filter(Boolean).join('. ')}</small></div>
-<label class="horas"><span class="so-leitor">Horas por semana de ${a.titulo}</span><input id="h-${a.id}" inputmode="decimal" data-campo="ativ:${a.id}:horas" value="${a.horas == null ? '' : fmt(a.horas)}" placeholder="?" ${auto ? cru('readonly title="Calculado pelas turmas"') : ''}><span aria-hidden="true">h</span></label><button type="button" class="link" data-acao="editar-atividade" data-id="${a.id}" aria-label="Editar ${a.titulo}">Editar</button></div>`;
+  return html`<div class="ativ${entra(a) ? '' : ' fora'}" id="a-${a.id}"><input type="checkbox" id="f-${a.id}" data-campo="ativ:${a.id}:usar" aria-label="Incluir no plano: ${a.titulo}" ${a.fora ? '' : cru('checked')} ${d}><div class="ativ-nome"><b>${a.titulo}</b>${a.remunerada ? html`<span class="marca-texto">paga, não soma</span>` : ''}${a.fora ? html`<span class="marca-texto">fora do plano</span>` : a.certeza === 'confirmar' ? html`<span class="marca-texto">a confirmar</span>` : ''}<small>${[c && c.nome !== a.titulo ? c.nome : '', c?.max != null && s.norma === '779' ? `Limite: ${fmt(c.max)}h` : '', /^até \d+h$/.test(a.base) ? '' : frase(a.base)].filter(Boolean).join('. ')}</small></div>
+<label class="horas"><span class="so-leitor">Horas por semana de ${a.titulo}</span><input id="h-${a.id}" inputmode="decimal" data-campo="ativ:${a.id}:horas" value="${a.horas == null ? '' : fmt(a.horas)}" placeholder="?" ${auto ? cru('readonly title="Calculado pelas turmas"') : ''} ${d}><span aria-hidden="true">h</span></label>${d ? '' : html`<button type="button" class="link" data-acao="editar-atividade" data-id="${a.id}" aria-label="Editar ${a.titulo}">Editar</button>`}</div>`;
+}
+
+function abaCalculo(s) {
+  if (s.situacao === 'afastamento') return html`<section class="bloco"><p>No afastamento por todo o semestre não há horas a calcular.</p></section>`;
+  const vale = s.turmas.filter((x) => x.conta); const l = memoria(s, regime()); const ativs = s.atividades.filter((a) => entra(a) && !['aulas', 'preparacao', 'reunioes'].includes(a.tipo));
+  const marca = (ok) => (ok == null ? '' : ok ? html`<span class="tudo-certo">dentro</span>` : html`<span class="fora-limite">conferir</span>`);
+  return html`<section class="bloco"><h2>Memória de cálculo</h2><p>${REGIMES[estado.d.docente.tipoRegime].nome}${s.norma === '779' ? `, grupo ${PERFIS[s.perfil].nome}` : ', Res. 194/2018 (sem conferência de limites)'}. O SIGAA considera 20 semanas por semestre.</p>
+<div class="rolar" tabindex="0" role="region" aria-label="Memória de cálculo"><table class="tabela contas"><thead><tr><th>Item</th><th>Conta</th><th class="n">No PIT</th><th class="n">Limite</th><th>Situação</th></tr></thead><tbody>${l.map((x) => html`<tr><td><b>${x.nome}</b>${x.ref ? html`<small>${x.ref}</small>` : ''}</td><td>${x.conta}</td><td class="n"><b>${fmt(x.valor)}h</b></td><td class="n">${x.limite}</td><td>${marca(x.ok)}</td></tr>`)}</tbody></table></div></section>
+${vale.length ? html`<section class="bloco"><h2>Aulas, turma por turma</h2><div class="rolar" tabindex="0" role="region" aria-label="Cálculo das aulas"><table class="tabela"><thead><tr><th>Turma</th><th class="n">CH total</th><th class="n">CH no semestre</th><th class="n">÷ 20 semanas</th></tr></thead><tbody>${vale.map((x) => html`<tr><td>${x.disciplina} ${x.turma}${x.obs ? html`<small>${frase(x.obs)}</small>` : ''}</td><td class="n">${x.chTotal}</td><td class="n">${fmt(x.chSemestre)}h</td><td class="n">${fmt(semanal(x.chSemestre))}h</td></tr>`)}<tr class="soma-linha"><td>Soma</td><td></td><td class="n">${fmt(vale.reduce((n, x) => n + x.chSemestre, 0))}h</td><td class="n">${fmt(horasTurmas(s))}h</td></tr></tbody></table></div><p class="nota">Turma anual entra com metade da carga horária em cada semestre.</p></section>` : ''}
+${ativs.length ? html`<section class="bloco"><h2>Demais atividades</h2><div class="rolar" tabindex="0" role="region" aria-label="Cálculo das demais atividades"><table class="tabela"><thead><tr><th>Atividade</th><th class="n">Por semana</th><th class="n">× 20 semanas</th><th class="n">Limite</th></tr></thead><tbody>${ativs.map((a) => html`<tr><td>${a.titulo}${a.base ? html`<small>${a.base}</small>` : ''}</td><td class="n">${h(a.horas)}</td><td class="n">${a.horas == null ? '' : `${fmt(a.horas * 20)}h`}</td><td class="n">${s.norma === '779' && porId[a.tipo]?.max != null ? `até ${fmt(porId[a.tipo].max)}h` : ''}</td></tr>`)}</tbody></table></div></section>` : ''}`;
 }
 
 const nomeArq = (c) => c.split('/').slice(1).join('/') || c;
@@ -208,30 +258,48 @@ function chips(s, arqs, id, todos) {
   if (arqs.length > 4 && !todos) return html`<details id="arqs-${id}"><summary>${arqs.length} arquivos vinculados</summary>${chips(s, arqs, id, true)}</details>`;
   return html`<ul class="chips">${arqs.map((c) => { const sumiu = lista && !lista.some((f) => f.caminho === c); return html`<li class="${sumiu ? 'sumiu' : ''}"><button type="button" class="chip" data-acao="abrir-arquivo" data-caminho="${c}">${nomeArq(c)}${sumiu ? ' (não está na pasta)' : ''}</button><button type="button" class="so-icone" data-acao="desvincular" data-id="${id}" data-caminho="${c}" aria-label="Desvincular ${nomeArq(c)}">✕</button></li>`; })}</ul>`;
 }
-function abaRad(s) {
-  if (s.situacao === 'afastamento') return blocoAfastamento(s, true);
-  return html`<div class="duas"><div class="principal">${s.pit !== 'homologado' ? html`<div class="faixa-aviso"><p>O SIGAA só abre o RAD com o PIT aprovado. Você já pode juntar os comprovantes aqui.</p></div>` : ''}
-${Object.entries(EIXOS).map(([x, e]) => { const l = noPlano(s, x); return l.length ? html`<section class="bloco"><h2 class="titulo-eixo">${cru(motivo(x))}${e.nome}</h2>${l.map((a) => linhaRad(s, a))}</section>` : ''; })}
-${s.atividades.length ? '' : html`<p class="vazio">O plano ainda não tem atividades. <a href="#/s/${s.id}/pit">Montar o PIT</a></p>`}</div>${lateral(s, auditarRad(s), 'O que falta para o RAD')}</div>`;
+function abaComprovantes(s) {
+  if (s.situacao === 'afastamento') return html`${blocoAfastamento(s, true)}${listaArquivos(s)}`;
+  return html`<div class="duas"><div class="principal">
+${Object.entries(EIXOS).map(([x, e]) => { const l = noPlano(s, x); return l.length ? html`<section class="bloco eixo ${x}">${cabecaEixo(x, `${l.filter((a) => a.prova === 'ok').length} de ${plural(l.length, 'comprovado', 'comprovados')}`, 2)}${l.map((a) => linhaProva(s, a))}</section>` : ''; })}
+${s.atividades.length ? '' : html`<p class="vazio">O PIT ainda não tem atividades. <a href="#/s/${s.id}/pit">Montar o PIT</a></p>`}${listaArquivos(s)}</div>${lateral(s, auditarProvas(s), 'Comprovantes por completar')}</div>`;
 }
+function abaRad(s) {
+  if (!pitAprovado(s)) return html`<section class="bloco"><h2>O RAD depende do PIT aprovado</h2><p>O RAD compara o que foi executado com o PIT aprovado. Situação do PIT ${s.id}: ${SITUACAO[s.pit].toLowerCase()}. Quando a coordenação aprovar no SIGAA, registre aqui: o plano fica travado e o RAD é aberto com as mesmas atividades e horas.</p><p class="fonte">IN 01/2022, art. 6º, §1º, p. 4</p>
+<div class="acoes"><button type="button" class="botao" data-acao="aprovar-pit">Registrar aprovação do PIT</button><a class="botao leve" href="#/s/${s.id}/pit">Voltar ao PIT</a><a class="botao leve" href="#/s/${s.id}/comprovantes">Juntar comprovantes</a></div></section>`;
+  if (s.situacao === 'afastamento') return html`${secaoSituacao(s, 'rad')}${blocoAfastamento(s, true)}`;
+  const t = totais(s); const l = s.atividades.filter(entra); const vazias = l.filter((a) => a.executado == null && a.horas != null && a.prova === 'ok').length; const completo = l.every((a) => a.executado != null || a.horas == null);
+  return html`<div class="duas"><div class="principal">${secaoSituacao(s, 'rad')}<section class="bloco"><div class="barra"><h2>Atividades executadas</h2>${vazias ? html`<button type="button" class="botao leve" data-acao="executado-igual">Repetir as horas do PIT onde o comprovante está completo</button>` : ''}</div>
+<div class="rad-linha rad-cabeca" aria-hidden="true"><span>Atividades definidas</span><span>Planejadas</span><span>Executadas</span><span>Diferença</span><span>Comprovante</span></div>
+${Object.keys(EIXOS).map((x) => { const itens = itensDoEixo(s, x).map((i) => ({ ...i, ativs: i.ativs.filter(entra) })).filter((i) => i.ativs.length); return itens.length ? html`<div class="eixo ${x}">${cabecaEixo(x, `${fmt(itens.reduce((n, i) => n + i.executado, 0))} de ${fmt(t.porEixo[x])} horas/relógio`)}${itens.map((i) => html`<div class="item">${nomeItem(i)}${i.ativs.map((a) => linhaRad(s, a))}</div>`)}${campoObs(s, 'rad', x)}</div>` : ''; })}
+<div class="rad-linha rad-total"><b>Total</b><span data-r="Planejadas">${fmt(t.planejado)}h</span><span data-r="Executadas">${fmt(t.executado)}h</span><span data-r="Diferença">${completo ? sinal(t.executado - t.planejado) : ''}</span><span></span></div>
+<div class="acoes"><a class="botao" href="#/s/${s.id}/comprovantes">Prosseguir para comprovação</a></div></section></div>${lateral(s, auditarRad(s), 'Conferência do RAD')}</div>`;
+}
+const sinal = (n) => `${arred(n) > 0 ? '+' : ''}${fmt(n).replace('-', '−')}h`;
 const PROVAS = [['falta', 'Falta'], ['parcial', 'Incompleto'], ['ok', 'Completo']];
+const nomeProva = Object.fromEntries(PROVAS);
 function linhaRad(s, a) {
-  const c = porId[a.tipo]; const menos = a.executado != null && a.horas != null && a.executado < a.horas;
-  return html`<article class="rad ${a.prova}" id="a-${a.id}"><div class="rad-topo"><h3>${a.titulo}</h3><p>Planejado: ${h(a.horas)}</p></div>
-<div class="rad-campos"><label>Feito (h por semana)<input id="e-${a.id}" inputmode="decimal" data-campo="ativ:${a.id}:executado" value="${a.executado == null ? '' : fmt(a.executado)}"></label>
-<fieldset class="provas"><legend>Comprovante</legend>${PROVAS.map(([v, n]) => html`<label><input type="radio" id="p-${a.id}-${v}" name="p-${a.id}" value="${v}" data-campo="ativ:${a.id}:prova" ${a.prova === v ? cru('checked') : ''}><span>${n}</span></label>`)}</fieldset></div>
-${c ? html`<p class="exige"><b>A norma pede:</b> ${c.provas.join(', ou ').replace(/, ou Atendimentos/, '. Atendimentos')}. <span class="fonte">${s.norma === '779' ? c.ref : 'Referência da norma atual; este semestre segue a de 2018.'}</span></p>` : ''}
-${a.arquivos.length ? chips(s, a.arquivos, a.id) : ''}<div class="acoes"><button type="button" class="botao leve" data-acao="vincular" data-id="${a.id}">Vincular ou enviar arquivo</button></div>
-<label>Situação do comprovante<input id="n-${a.id}" data-campo="ativ:${a.id}:provaNota" value="${a.provaNota}" placeholder="Ex.: pedir declaração com as horas"></label>
-${menos || a.justificativa ? html`<label>Justificativa por ter feito menos<textarea id="j-${a.id}" rows="2" data-campo="ativ:${a.id}:justificativa">${a.justificativa}</textarea></label>` : ''}</article>`;
+  const dif = a.executado == null || a.horas == null ? null : arred(a.executado - a.horas);
+  return html`<article class="rad-linha" id="a-${a.id}"><b>${a.titulo}</b><span data-r="Planejadas">${h(a.horas)}</span>
+<label class="horas" data-r="Executadas"><span class="so-leitor">Horas executadas por semana em ${a.titulo}</span><input id="e-${a.id}" inputmode="decimal" data-campo="ativ:${a.id}:executado" value="${a.executado == null ? '' : fmt(a.executado)}"><span aria-hidden="true">h</span></label>
+<span data-r="Diferença" class="${dif ? 'fora-limite' : ''}">${dif == null ? '' : sinal(dif)}</span><span data-r="Comprovante"><a href="#/s/${s.id}/comprovantes" class="prova-${a.prova}">${nomeProva[a.prova]}</a></span>
+${dif < 0 || a.justificativa ? html`<label class="inteira">Justificativa<textarea id="j-${a.id}" rows="2" data-campo="ativ:${a.id}:justificativa">${a.justificativa}</textarea></label>` : ''}</article>`;
+}
+function linhaProva(s, a) {
+  const c = porId[a.tipo];
+  return html`<article class="rad" id="a-${a.id}"><div class="rad-topo"><h3>${a.titulo}</h3><p>${h(a.horas)}</p></div>
+${c ? html`<p class="exige"><b>Exigido:</b> ${c.provas.join('. ')}. <span class="fonte">${s.norma === '779' ? c.ref : 'Referência da norma atual; este semestre segue a de 2018.'}</span></p>` : ''}
+${a.arquivos.length ? chips(s, a.arquivos, a.id) : ''}
+<div class="rad-campos"><fieldset class="provas"><legend>Situação</legend>${PROVAS.map(([v, n]) => html`<label><input type="radio" id="p-${a.id}-${v}" name="p-${a.id}" value="${v}" data-campo="ativ:${a.id}:prova" ${a.prova === v ? cru('checked') : ''}><span>${n}</span></label>`)}</fieldset><button type="button" class="botao leve" data-acao="vincular" data-id="${a.id}">Vincular ou enviar arquivo</button></div>
+<label>Observação<textarea id="n-${a.id}" rows="1" data-campo="ativ:${a.id}:provaNota">${a.provaNota}</textarea></label></article>`;
 }
 
-function abaArquivos(s) {
+function listaArquivos(s) {
   const lista = ui.arquivos[s.id]; const link = pastas.drive?.ativo ? pastas.drive.linkSemestre(s.id) : s.driveId && `https://drive.google.com/drive/folders/${s.driveId}`;
   const usos = new Map(); s.atividades.forEach((a) => a.arquivos.forEach((c) => usos.set(c, [...(usos.get(c) || []), a.titulo]))); s.arquivosAfastamento.forEach((c) => usos.set(c, ['Afastamento']));
   const mostrar = lista || [...usos.keys()].sort().map((caminho) => ({ caminho })); const dois = ligadas().length === 2;
   const soPc = dois ? (lista || []).filter((f) => f.local && !f.drive) : []; const soDrive = dois ? (lista || []).filter((f) => f.drive && !f.local) : [];
-  return html`<section class="bloco"><div class="barra"><h2>Arquivos do semestre</h2><div class="acoes">${link ? html`<a class="botao leve" href="${link}" target="_blank" rel="noopener">Abrir no Drive</a>` : ''}${ligadas().length ? html`<button type="button" class="botao" data-acao="enviar-solto">Enviar arquivos</button>` : ''}</div></div>
+  return html`<section class="bloco"><div class="barra"><h2>Todos os arquivos do semestre</h2><div class="acoes">${link ? html`<a class="botao leve" href="${link}" target="_blank" rel="noopener">Abrir no Drive</a>` : ''}${ligadas().length ? html`<button type="button" class="botao" data-acao="enviar-solto">Enviar arquivos</button>` : ''}</div></div>
 ${ligadas().length ? '' : html`<div class="faixa-aviso"><p>Sem pasta conectada, aparecem só os arquivos já vinculados a uma atividade.</p><a class="botao leve" href="#/ajustes">Conectar pasta</a></div>`}
 ${soPc.length || soDrive.length ? html`<div class="faixa-aviso"><p>As pastas estão diferentes: ${plural(soPc.length, 'arquivo só no computador', 'arquivos só no computador')} e ${soDrive.length} só no Drive.</p><button type="button" class="botao leve" data-acao="igualar">Copiar o que falta</button></div>` : ''}
 ${pastasDe(s.situacao).concat(PASTA_AFASTAMENTO).filter((p, i, l) => l.indexOf(p) === i).map((p) => { const l = mostrar.filter((f) => f.caminho.startsWith(`${p}/`)); return l.length || p !== PASTA_AFASTAMENTO ? html`<h3>${p}</h3>${l.length ? html`<ul class="arquivos">${l.map((f) => html`<li><button type="button" class="chip" data-acao="abrir-arquivo" data-caminho="${f.caminho}">${nomeArq(f.caminho)}</button><span class="${usos.has(f.caminho) ? '' : 'solto'}">${usos.get(f.caminho)?.join('; ') || 'sem atividade'}</span></li>`)}</ul>` : html`<p class="vazio">Pasta vazia.</p>`}` : ''; })}</section>`;
@@ -243,20 +311,25 @@ function abaPendencias(s) {
 <ul class="tarefas">${abertas.map(item)}</ul>${abertas.length ? '' : html`<p class="tudo-certo">Nenhuma pendência aberta.</p>`}${feitas.length ? html`<details id="feitas"><summary>${plural(feitas.length, 'resolvida', 'resolvidas')}</summary><ul class="tarefas">${feitas.map(item)}</ul></details>` : ''}</section>
 <section class="bloco"><h2>Lista de conferência</h2>${Object.entries(CHECKLIST).map(([g, l]) => html`<h3>${g}</h3><ul class="tarefas">${l.map(([k, t]) => html`<li><label class="caixa"><input type="checkbox" id="ck-${k}" data-campo="check:${k}" ${s.checklist[k] ? cru('checked') : ''}><span>${t}</span></label></li>`)}</ul>`)}</section></div>`;
 }
+// Muitos arquivos do mesmo tipo viram uma contagem, para a folha impressa caber.
+const resumoArqs = (a) => { const g = new Map(); a.arquivos.map((c) => nomeArq(c).replace(/\.\w+$/, '')).forEach((n) => { const k = n.split(' - ')[0]; g.set(k, [...(g.get(k) || []), n]); }); return [...g].map(([k, l]) => (l.length > 1 ? `${k} (${l.length} arquivos)` : l[0])).join('; '); };
 function abaFolha(s) {
-  const rad = ui.folha === 'rad'; const d = estado.d.docente; const t = totais(s);
-  const linhas = Object.entries(EIXOS).map(([x, e]) => [e, noPlano(s, x)]).filter(([, l]) => l.length);
-  return html`<section class="bloco folha"><div class="barra sem-impressao"><div class="escolha" role="group" aria-label="Documento">${[['pit', 'PIT'], ['rad', 'RAD']].map(([k, n]) => html`<button type="button" data-acao="folha" data-valor="${k}" aria-pressed="${k === ui.folha}">${n}</button>`)}</div><div class="acoes"><button type="button" class="botao leve" data-acao="copiar-folha">Copiar texto</button><button type="button" class="botao leve" data-acao="minutas">Minutas de declaração</button><button type="button" class="botao" data-acao="imprimir">Imprimir ou salvar em PDF</button></div></div>
-<h2>${rad ? 'Relatório de Atividades Desenvolvidas' : 'Plano Individual de Trabalho'} ${s.id}</h2><p>${[d.nome, d.siape && `SIAPE ${d.siape}`, d.campus && `Campus ${d.campus}`, `${d.regime}h semanais`].filter(Boolean).join(', ')}</p>
-${s.situacao === 'afastamento' ? html`<p><b>Afastamento.</b> ${s.textoAfastamento || s.portaria}</p>` : html`${s.norma === '779' ? html`<p>Perfil: ${PERFIS[s.perfil].nome} (${PERFIS[s.perfil].ref.replace(/, p\. \d+$/, '')})</p>` : ''}
-${linhas.map(([e, l]) => html`<h3>${e.nome}</h3><div class="rolar" tabindex="0" role="region" aria-label="Atividades de ${e.nome}"><table class="tabela"><thead><tr><th>Atividade</th><th>${rad ? 'Planejado' : 'Horas por semana'}</th>${rad ? html`<th>Feito</th><th>Comprovante</th>` : html`<th>Horas no semestre</th>`}</tr></thead><tbody>${l.map((a) => html`<tr><td>${a.titulo}${rad && a.justificativa ? html`<small>Justificativa: ${a.justificativa}</small>` : ''}</td><td>${h(a.horas)}</td>${rad ? html`<td>${a.executado == null ? '' : h(a.executado)}</td><td>${a.arquivos.map(nomeArq).join('; ') || a.provaNota || 'falta'}</td>` : html`<td>${a.horas == null ? '' : `${fmt(a.horas * 20)}h`}</td>`}</tr>`)}</tbody></table></div>`)}
-<p class="total"><b>Total: ${fmt(rad ? t.executado : t.planejado)}h de ${d.regime}h</b></p>`}<p class="sem-impressao nota">Use esta folha como guia para digitar no SIGAA. A plataforma não envia nada.</p></section>`;
+  const rad = ui.folha === 'rad' && pitAprovado(s); const d = estado.d.docente; const t = totais(s); const doc = rad ? 'rad' : 'pit'; const parecer = s[rad ? 'parecerRad' : 'parecerPit'];
+  return html`<section class="bloco folha"><div class="barra sem-impressao"><div class="escolha" role="group" aria-label="Documento">${[['pit', 'PIT'], ['rad', 'RAD']].map(([k, n]) => html`<button type="button" data-acao="folha" data-valor="${k}" aria-pressed="${(k === 'rad') === rad}" ${k === 'rad' && !pitAprovado(s) ? cru('disabled title="Disponível depois da aprovação do PIT"') : ''}>${n}</button>`)}</div><div class="acoes"><button type="button" class="botao leve" data-acao="copiar-folha">Copiar texto</button><button type="button" class="botao leve" data-acao="minutas">Modelos de declaração</button><button type="button" class="botao" data-acao="imprimir">Imprimir ou salvar em PDF</button></div></div>
+<h2>${rad ? 'Relatório de Atividades Desenvolvidas' : 'Plano Individual de Trabalho'} ${s.id.replace('.', ' / ')}</h2>
+<h3>Dados do docente</h3><dl class="dados">${[['Docente', [d.siape, d.nome].filter(Boolean).join(' - ')], ['Categoria funcional', 'Docente'], ['Regime de trabalho', REGIMES[d.tipoRegime].nome], ['Cargo', d.cargo], ['Campus', d.campus], ['Situação funcional', s.situacao === 'afastamento' ? 'Afastamento' : s.norma === '779' ? `${PERFIS[s.perfil].nome}, Res. 779/2022` : 'Res. 194/2018'], [`Situação do ${doc.toUpperCase()}`, SITUACAO[s[doc]]], ['Observação', parecer]].filter(([, v]) => v).map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
+${s.situacao === 'afastamento' ? html`<h3>Afastamento</h3><p>${s.textoAfastamento || s.portaria}</p>` : html`${d.formacoes.length ? html`<h3>Formações acadêmicas</h3><p>Houve mudança de formação? ${s.mudancaFormacao ? 'Sim' : 'Não'}</p><table class="tabela"><thead><tr><th>Nível</th><th>Subtipo</th><th>Nome do curso</th></tr></thead><tbody>${d.formacoes.map((f) => html`<tr><td>${f.nivel}</td><td>${f.subtipo}</td><td>${f.curso}</td></tr>`)}</tbody></table>` : ''}
+${Object.entries(EIXOS).map(([x, e]) => { const itens = itensDoEixo(s, x).map((i) => ({ ...i, ativs: i.ativs.filter(entra) })).filter((i) => i.ativs.length); const obs = rad ? obsRad(s, x) : s.obs[`pit-${x}`]; const vale = s.turmas.filter((y) => y.conta);
+    return itens.length ? html`<h3>${e.nome}: ${fmt(rad ? itens.reduce((n, i) => n + i.executado, 0) : t.porEixo[x])} horas/relógio</h3><table class="tabela"><thead><tr><th>Atividades definidas</th><th class="n">${rad ? 'H/R planejadas' : 'Horas/relógio'}</th>${rad ? html`<th class="n">H/R executadas</th><th>Comprovantes</th>` : ''}</tr></thead><tbody>${itens.map((i) => html`<tr><td>${i.ref ? `${i.ref}. ` : ''}${i.texto}${i.tipo === 'aulas' ? vale.map((y) => html`<small>${nomeTurma(s, y)}</small>`) : ['preparacao', 'reunioes'].includes(i.tipo) ? '' : i.ativs.map((a) => html`<small>${a.titulo}${i.ativs.length > 1 && a.horas ? ` (${h(a.horas)})` : ''}</small>`)}</td><td class="n">${fmt(i.horas)}</td>${rad ? html`<td class="n">${i.ativs.every((a) => a.executado == null) ? '' : fmt(i.executado)}</td><td>${i.ativs.map(resumoArqs).filter(Boolean).join('; ') || i.ativs.map((a) => a.provaNota).filter(Boolean).join('; ') || 'falta'}</td>` : ''}</tr>`)}</tbody></table>${obs ? html`<p class="obs-folha"><b>Observações:</b> ${obs}</p>` : ''}` : ''; })}
+<p class="total"><b>Total planejado: ${fmt(t.planejado)} horas/relógio</b>${rad ? html`<br><b>Total executado: ${fmt(t.executado)} horas/relógio</b>` : ''}</p>`}<p class="sem-impressao nota">Folha na mesma ordem do formulário do SIGAA, para conferir enquanto digita. A plataforma não envia nada.</p></section>`;
 }
 
 function telaNormas() {
-  return html`<section class="palco normas-topo"><h1>O que a norma diz</h1><div class="busca"><label for="busca">Procure por atividade, comprovante ou dúvida</label><input id="busca" type="search" value="${ui.busca}" placeholder="Ex.: evento, bolsa, prazo, declaração" autocomplete="off"></div>
+  return html`<section class="palco normas-topo"><h1>Normas</h1><div class="busca"><label for="busca">Pesquisar atividade, comprovante ou dúvida</label><input id="busca" type="search" value="${ui.busca}" placeholder="Ex.: evento, bolsa, prazo" autocomplete="off"></div>
 ${estado.d?.links.normas ? html`<p><a href="${estado.d.links.normas}" target="_blank" rel="noopener">Abrir a pasta com as normas completas</a></p>` : ''}</section><div id="achados">${achados()}</div>
-<section class="bloco"><h2>Perfis e divisão das 40 horas</h2>${simulador()}<div class="rolar" tabindex="0" role="region" aria-label="Tabela de perfis"><table class="tabela"><thead><tr><th>Perfil</th><th>Aulas</th><th>Preparação</th><th>Reuniões</th><th>Outras</th></tr></thead><tbody>${PERFIS_SIM.map(([, f]) => html`<tr><td><b>${f.nome}</b><small>${f.ref}</small></td><td>${f.aulas.join(' a ')}h</td><td>${f.preparacao.join(' a ')}h</td><td>${f.reunioes == null ? 'na preparação' : `até ${f.reunioes}h`}</td><td>${f.restante[1] ? `${f.restante.join(' a ')}h` : 'nenhuma'}</td></tr>`)}</tbody></table></div></section>`;
+<section class="bloco"><h2>Regimes e grupos</h2>${tabelaGrupos('')}</section>
+<section class="bloco"><h2>Como as horas são calculadas</h2><div class="rolar" tabindex="0" role="region" aria-label="Fórmulas de cálculo"><table class="tabela contas"><thead><tr><th>Item</th><th>Conta</th><th>Observação</th></tr></thead><tbody>${CALCULOS.map(([n, c, o, r]) => html`<tr><td><b>${n}</b></td><td>${c}</td><td>${o}<small>${r}</small></td></tr>`)}</tbody></table></div></section>
+<section class="bloco"><h2>Simulação da distribuição</h2>${simulador()}</section>`;
 }
 function achados() {
   const d = buscar(DUVIDAS, ui.busca, (x) => x.join(' ')); const c = buscar(CATALOGO, ui.busca, (x) => [x.nome, EIXOS[x.eixo].nome, x.nota, ...x.provas].join(' ')).filter((x) => !ui.eixo || x.eixo === ui.eixo);
@@ -269,14 +342,14 @@ ${c.length ? html`<ul class="catalogo">${c.map((x) => html`<li>${cru(motivo(x.ei
 function blocoConexoes() {
   const dr = pastas.drive?.ativo; const lo = pastas.local?.ativo;
   return html`<div class="conexoes"><div><h3>Google Drive</h3><p>${dr ? 'Conectado. Arquivos e dados são gravados na pasta PIT RAD.' : 'Lê a pasta PIT RAD, cria os semestres novos e envia os comprovantes.'}</p>
-${dr ? html`<div class="acoes">${pastas.drive.raizId ? html`<a class="botao leve" href="https://drive.google.com/drive/folders/${pastas.drive.raizId}" target="_blank" rel="noopener">Abrir pasta</a>` : ''}<button type="button" class="botao leve" data-acao="desligar" data-valor="drive">Desconectar</button></div>` : cfg.clientId ? html`<button type="button" class="botao" data-acao="conectar" data-valor="drive">Conectar o Drive</button>` : html`<button type="button" class="botao" data-acao="preparar-drive">Preparar o acesso ao Drive</button><p class="nota">Só na primeira vez, cerca de 10 minutos.</p>`}</div>
+${dr ? html`<div class="acoes">${pastas.drive.raizId ? html`<a class="botao leve" href="https://drive.google.com/drive/folders/${pastas.drive.raizId}" target="_blank" rel="noopener">Abrir pasta</a>` : ''}<button type="button" class="botao leve" data-acao="desligar" data-valor="drive">Desconectar</button></div>` : cfg.clientId ? html`<button type="button" class="botao" data-acao="conectar" data-valor="drive">Conectar o Drive</button>` : html`<button type="button" class="botao" data-acao="preparar-drive">Preparar o acesso ao Drive</button><p class="nota">Só na primeira vez.</p>`}</div>
 <div><h3>Pasta do computador</h3><p>${lo ? 'Conectada. Arquivos e dados são gravados nela.' : temPastaLocal() ? 'Funciona agora, sem configurar nada. Escolha a pasta PIT_RAD.' : 'Este navegador não permite. Use o Chrome ou o Edge no computador.'}</p>
 ${lo ? html`<button type="button" class="botao leve" data-acao="desligar" data-valor="local">Desconectar</button>` : temPastaLocal() ? html`<button type="button" class="botao" data-acao="conectar" data-valor="local">${ui.temGuardada ? 'Reconectar a pasta' : 'Escolher a pasta'}</button>` : ''}</div></div>`;
 }
 function telaAjustes() {
-  const d = estado.d?.docente ?? { nome: '', siape: '', campus: '', regime: 40 };
+  const d = estado.d?.docente ?? { nome: '', siape: '', cargo: '', campus: '', tipoRegime: 'DE' };
   return html`<h1>Ajustes</h1><section class="bloco"><h2>Pastas</h2>${blocoConexoes()}${ligadas().length === 2 ? html`<p class="nota">Com as duas conectadas, cada arquivo enviado vai para ambas.</p>` : ''}${cfg.clientId ? html`<p><button type="button" class="link" data-acao="preparar-drive">Trocar o código do Google</button></p>` : ''}</section>
-<section class="bloco"><h2>Seus dados na folha</h2><div class="campos"><label>Nome<input id="dc-nome" data-campo="doc:nome" value="${d.nome}" autocomplete="name"></label><label>SIAPE<input id="dc-siape" inputmode="numeric" data-campo="doc:siape" value="${d.siape}"></label><label>Campus<input id="dc-campus" data-campo="doc:campus" value="${d.campus}"></label><label>Regime<select id="dc-regime" data-campo="doc:regime">${opcoes([['40', '40h ou dedicação exclusiva'], ['20', '20h']], String(d.regime))}</select></label><label class="largo">Endereço da pasta com as normas<input id="dc-normas" type="url" data-campo="link:normas" value="${estado.d?.links.normas || ''}" placeholder="https://drive.google.com/..."></label></div></section>
+<section class="bloco"><h2>Dados do docente</h2><div class="campos folgados"><label>Nome<input id="dc-nome" data-campo="doc:nome" value="${d.nome}" autocomplete="name"></label><label>SIAPE<input id="dc-siape" inputmode="numeric" data-campo="doc:siape" value="${d.siape}"></label><label class="cargo">Cargo<input id="dc-cargo" data-campo="doc:cargo" value="${d.cargo}" placeholder="Como aparece no SIGAA"></label><label>Campus<input id="dc-campus" data-campo="doc:campus" value="${d.campus}"></label><label>Regime de trabalho<select id="dc-regime" data-campo="doc:tipoRegime">${opcoes(Object.entries(REGIMES).map(([k, r]) => [k, r.nome]), d.tipoRegime)}</select></label><label class="largo">Endereço da pasta com as normas<input id="dc-normas" type="url" data-campo="link:normas" value="${estado.d?.links.normas || ''}" placeholder="https://drive.google.com/..."></label></div></section>
 <section class="bloco"><h2>Backup</h2><p>Os dados ficam neste navegador e nas pastas que você conectar. Nada é enviado para outro lugar.</p><div class="acoes"><button type="button" class="botao leve" data-acao="baixar-backup" ${estado.d ? '' : cru('disabled')}>Baixar backup</button><button type="button" class="botao leve" data-acao="abrir-backup">Abrir backup</button><button type="button" class="botao perigo" data-acao="limpar" ${estado.d ? '' : cru('disabled')}>Apagar deste navegador</button></div></section>`;
 }
 
@@ -287,11 +360,20 @@ function pintarLigacao() {
   const [cl, t] = ui.salvando ? ['ocupado', 'Salvando'] : ui.sinc ? ['erro', 'Ver problema'] : sessao ? ['erro', 'Reconectar o Drive'] : n ? ['ok', n === 2 ? 'Drive e computador' : ligadas()[0].tipo === 'drive' ? 'Drive conectado' : 'Pasta conectada'] : ['', 'Conectar pasta'];
   b.className = `ligacao ${cl}`; b.textContent = t; b.title = ui.sinc || '';
 }
+// No celular a tabela vira ficha: cada célula mostra o nome da sua coluna.
+function prepararTabelas(raiz) {
+  raiz.querySelectorAll('table').forEach((t) => { const n = [...t.querySelectorAll('thead th')].map((x) => (x.querySelector('.so-leitor') ? '' : x.textContent)); t.querySelectorAll('tbody tr').forEach((l) => { let c = 0; [...l.cells].forEach((x) => { x.dataset.r = n[c]; c += x.colSpan; }); }); });
+  posicionarLateral();
+}
+// Coluna mais alta que a tela: prende pelo fim, para nada ficar escondido.
+function posicionarLateral() { const l = $('.lateral'); if (l) l.style.top = `${Math.min(84, innerHeight - l.offsetHeight - 16)}px`; }
+addEventListener('resize', posicionarLateral);
 function pintar({ nova = false } = {}) {
-  const r = rota(); const main = $('#conteudo'); const foco = document.activeElement?.id; const abertos = [...main.querySelectorAll('details[open]')].map((d) => d.id); const y = scrollY;
+  const r = rota(); const main = $('#conteudo'); main.classList.toggle('entrou', nova); const foco = document.activeElement?.id; const abertos = [...main.querySelectorAll('details[open]')].map((d) => d.id); const y = scrollY;
   $('#menu').innerHTML = esc(MENU.map(([k, n]) => html`<a href="#/${k}" ${(r.tela === 'painel' || r.tela === 'semestre' ? '' : r.tela) === k ? cru('aria-current="page"') : ''}>${n}</a>`));
   main.innerHTML = esc({ painel: telaPainel, semestre: telaSemestre, normas: telaNormas, ajustes: telaAjustes }[r.tela]?.(r) ?? html`<section class="bloco"><h1>Página não encontrada</h1><p><a href="#/">Ir para os semestres</a></p></section>`);
-  document.title = `${{ semestre: `${r.id}: ${ABAS.find((a) => a[0] === r.aba)?.[1] || 'PIT'}`, normas: 'Normas e dúvidas', ajustes: 'Ajustes' }[r.tela] || 'Semestres'} | Ladrilho`;
+  prepararTabelas(main);
+  document.title = `${{ semestre: `${r.id}: ${ABAS.find((a) => a[0] === r.aba)?.[1] || 'PIT'}`, normas: 'Normas', ajustes: 'Ajustes' }[r.tela] || 'Semestres'} | PIT e RAD`;
   if (!nova) { abertos.forEach((i) => i && document.getElementById(i)?.setAttribute('open', '')); if (foco && !dlg.open) document.getElementById(foco)?.focus({ preventScroll: true }); scrollTo({ top: y, behavior: 'instant' }); }
   pintarLigacao();
 }
@@ -316,26 +398,32 @@ function editarCampo(el) {
   if (grupo === 'sim') { ui.simPerfil = v; ui.simAulas = PERFIS[v].aulas[0]; return agendar(); }
   if (grupo === 'norma') { ui.eixo = v; $('#achados').innerHTML = esc(achados()); $('#filtro-eixo').focus(); return; }
   estado.d ??= vazio();
-  if (grupo === 'doc') estado.d.docente[k[0]] = k[0] === 'regime' ? Number(v) : v.trim();
+  if (grupo === 'doc') { estado.d.docente[k[0]] = v.trim(); if (k[0] === 'tipoRegime') mudarRegime(v); }
   if (grupo === 'link') { if (v && !/^https:\/\//.test(v)) { avisar('Use um endereço que comece com https://', { erro: true }); return agendar(); } estado.d.links[k[0]] = v.trim(); }
-  if (grupo === 'sem') s[k[0]] = v;
+  if (grupo === 'sem') { s[k[0]] = k[0] === 'mudancaFormacao' ? v === 'sim' : v; if (k[0] === 'pit' && !pitAprovado(s)) s.rad = 'rascunho'; }
+  if (grupo === 'obs') { if (v.trim()) s.obs[k[0]] = v; else delete s.obs[k[0]]; }
   if (grupo === 'pend') s.pendencias.find((p) => p.id === k[0]).feito = v;
   if (grupo === 'check') { if (v) s.checklist[k[0]] = true; else delete s.checklist[k[0]]; }
   if (grupo === 'turma') { s.turmas.find((t) => t.id === k[0])[k[1]] = v; recalcularAulas(s); }
   if (grupo === 'ativ') {
     const a = s.atividades.find((i) => i.id === k[0]);
     if (k[1] === 'horas' || k[1] === 'executado') { const n = numero(v); if (v.trim() && n == null) { avisar('Digite só números, como 2,5.', { erro: true }); return agendar(); } a[k[1]] = n == null ? null : arred(n); } else if (k[1] === 'usar') a.fora = !v; else a[k[1]] = v;
-    if (k[1] === 'prova' && v === 'ok' && a.executado == null) a.executado = a.horas;
   }
   mudou();
 }
+// Trocar o regime muda a tabela de grupos; o PIT aprovado não é tocado.
+function mudarRegime(v) {
+  const antes = regime(); estado.d.docente.regime = REGIMES[v].horas; if (antes === regime()) return;
+  for (const s of estado.d.semestres) if (!pitAprovado(s) && PERFIS[s.perfil].regime !== regime()) s.perfil = perfisDo(regime())[0][0];
+}
 function remover(lista, id, nome, depois = () => {}) { const i = lista.findIndex((x) => x.id === id); const [x] = lista.splice(i, 1); depois(); mudou(); avisar(`${nome} removida.`, { desfazer: () => { lista.splice(i, 0, x); depois(); mudou(); } }); }
 
-function dialogoAtividade(a) {
-  const nova = !a; const s = rota().s; const x = a || atividade({ tipo: 'proj-execucao', titulo: '' });
+function dialogoAtividade(a, pre) {
+  const nova = !a; const s = rota().s; const x = a || atividade({ tipo: pre?.tipo || 'proj-execucao', eixo: pre?.eixo, inciso: pre?.inciso, titulo: '' });
   abrirDialogo(nova ? 'Adicionar atividade' : 'Editar atividade', html`<form data-envio="atividade" data-id="${a?.id || ''}"><div class="campos">
-<label class="largo">Tipo, conforme a norma<select id="fa-tipo" name="tipo">${Object.entries(EIXOS).map(([k, e]) => html`<optgroup label="${e.nome}">${opcoes(CATALOGO.filter((c) => c.eixo === k).map((c) => [c.id, c.max == null ? c.nome : `${c.nome} (até ${fmt(c.max)}h)`]), nova ? '' : x.tipo)}</optgroup>`)}<option value="outra" ${x.tipo === 'outra' ? cru('selected') : ''}>Outra, sem item na norma</option></select></label>
+<label class="largo">Tipo, conforme a norma<select id="fa-tipo" name="tipo">${Object.entries(EIXOS).map(([k, e]) => html`<optgroup label="${e.nome}">${opcoes(CATALOGO.filter((c) => c.eixo === k).map((c) => [c.id, c.max == null ? c.nome : `${c.nome} (até ${fmt(c.max)}h)`]), nova && !pre ? '' : x.tipo)}</optgroup>`)}<option value="outra" ${x.tipo === 'outra' ? cru('selected') : ''}>Outra, sem item na norma</option></select></label>
 <div class="largo" id="fa-regra"></div><label class="largo" id="fa-eixo-campo">Eixo no SIGAA<select name="eixo" id="fa-eixo">${opcoes(Object.entries(EIXOS).map(([k, e]) => [k, e.nome]), x.eixo)}</select></label>
+<label class="largo" id="fa-inciso-campo">Item no formulário<select name="inciso" id="fa-inciso"></select></label>
 <label class="largo">Nome da atividade<input name="titulo" value="${nova ? '' : x.titulo}" maxlength="300" placeholder="Ex.: Comissão organizadora do evento"></label>
 <label>Horas por semana<input name="horas" id="fa-horas" inputmode="decimal" value="${x.horas == null ? '' : fmt(x.horas)}"></label>
 <label>Ou horas no semestre<input id="fa-total" inputmode="decimal" placeholder="÷ 20"></label>
@@ -343,9 +431,15 @@ function dialogoAtividade(a) {
 <label class="caixa"><input type="checkbox" name="remunerada" ${x.remunerada ? cru('checked') : ''}><span>Tem bolsa ou pagamento (não entra na soma)</span></label>
 <label class="largo">De onde vêm as horas<input name="base" value="${x.base}" placeholder="Ex.: Portaria 123, 40h ÷ 20"></label></div>
 <div class="acoes"><button class="botao">${nova ? 'Adicionar' : 'Salvar'}</button>${nova ? '' : html`<button type="button" class="botao perigo" data-acao="tirar-atividade" data-id="${x.id}">Remover</button>`}</div></form>`);
-  const tipo = $('#fa-tipo'); const regra = (mudouTipo) => { const c = porId[tipo.value]; $('#fa-regra').innerHTML = c ? esc(html`<p class="exige"><b>Comprovante:</b> ${c.provas.join('. ')}. ${c.nota || ''} <span class="fonte">${s.norma === '779' ? c.ref : `${c.ref}. Este semestre segue a norma de 2018.`}</span></p>`) : ''; if (mudouTipo && c) $('#fa-eixo').value = c.eixo; };
-  tipo.onchange = () => regra(true); regra(nova);
+  const tipo = $('#fa-tipo'); const regra = (mudouTipo) => { const c = porId[tipo.value]; $('#fa-regra').innerHTML = c ? esc(html`<p class="exige"><b>Comprovante:</b> ${c.provas.join('. ')}. ${c.nota || ''} <span class="fonte">${s.norma === '779' ? c.ref : `${c.ref}. Este semestre segue a norma de 2018.`}</span></p>`) : ''; if (mudouTipo && c) $('#fa-eixo').value = c.eixo; $('#fa-inciso-campo').hidden = !!c; };
+  const incisos = (v) => { $('#fa-inciso').innerHTML = esc(html`${opcoes([['', 'Nenhum'], ...incisosDo(s.norma, $('#fa-eixo').value).map(([n, t]) => [n, t.length > 90 ? `${t.slice(0, 88)}...` : t])], v || '')}`); }; $('#fa-eixo').onchange = () => incisos(); incisos(x.inciso);
+  tipo.onchange = () => regra(true); regra(nova && !pre);
   $('#fa-total').oninput = (ev) => { const n = numero(ev.target.value); if (n != null) $('#fa-horas').value = fmt(semanal(n)); };
+}
+function dialogoFormacao(f) {
+  const x = f || formacao();
+  abrirDialogo(f ? 'Editar formação' : 'Adicionar formação', html`<form data-envio="formacao" data-id="${f?.id || ''}"><div class="campos"><label>Nível<select name="nivel">${opcoes(NIVEIS.map((n) => [n, n]), x.nivel)}</select></label><label>Subtipo<input name="subtipo" value="${x.subtipo}" maxlength="60" placeholder="Ex.: Licenciatura, Lato Sensu"></label><label class="largo">Nome do curso<input name="curso" required value="${x.curso}" maxlength="200"></label></div>
+<div class="acoes"><button class="botao">${f ? 'Salvar' : 'Adicionar'}</button>${f ? html`<button type="button" class="botao perigo" data-acao="tirar-formacao" data-id="${x.id}">Remover</button>` : ''}</div></form>`);
 }
 function dialogoTurma(t) {
   const x = t || turma(); const nova = !t;
@@ -357,11 +451,13 @@ function dialogoTurma(t) {
   $('#ft-anual').onchange = calc; $('#ft-total').onchange = calc;
 }
 function dialogoSemestre() {
-  const ult = estado.d?.semestres.at(-1); const hoje = new Date(); const id = ult ? proximoId(ult.id) : `${hoje.getFullYear()}.${hoje.getMonth() < 6 ? 1 : 2}`;
+  const ult = estado.d?.semestres.at(-1); const reg = estado.d?.docente.tipoRegime || 'DE'; const hoje = new Date(); const id = ult ? proximoId(ult.id) : `${hoje.getFullYear()}.${hoje.getMonth() < 6 ? 1 : 2}`;
   const cont = ult?.atividades.filter((a) => !['aulas', 'preparacao', 'reunioes'].includes(a.tipo)) || [];
-  abrirDialogo('Novo semestre', html`<form data-envio="semestre"><div class="campos"><label>Semestre<input name="id" required pattern="20[0-9]{2}\\.[12]" title="Ano, ponto e 1 ou 2. Ex.: 2027.1" value="${id}"></label><label>Início do semestre letivo<input name="inicio" type="date"></label></div>
+  abrirDialogo('Novo semestre', html`<form data-envio="semestre"><div class="campos"><label>Semestre<input name="id" required pattern="20[0-9]{2}\\.[12]" title="Ano, ponto e 1 ou 2. Ex.: 2027.1" value="${id}"></label><label>Início do semestre letivo<input name="inicio" type="date"></label><label class="largo">Regime de trabalho<select name="tipoRegime" id="fs-regime">${opcoes(Object.entries(REGIMES).map(([k, r]) => [k, r.nome]), reg)}</select></label><label class="largo">Grupo da tabela de carga horária<select name="perfil" id="fs-grupo"></select></label></div><p id="fs-quando"></p>
 ${cont.length ? html`<fieldset class="continua"><legend>O que continua de ${ult.id}? Entra como "falta confirmar".</legend>${cont.map((a) => html`<label class="caixa"><input type="checkbox" name="copiar" value="${a.id}" ${a.eixo === 'gestao' || /comite|grupo|maker|lider/.test(a.tipo) ? cru('checked') : ''}><span>${a.titulo} (${h(a.horas)})</span></label>`)}</fieldset>` : ''}
 <p class="nota">${ligadas().length ? 'As pastas do semestre serão criadas junto.' : 'Conecte uma pasta em Ajustes para criar também as pastas dos comprovantes.'}</p><div class="acoes"><button class="botao">Criar semestre</button></div></form>`);
+  const [r, gr] = [$('#fs-regime'), $('#fs-grupo')]; const quando = () => { $('#fs-quando').textContent = PERFIS[gr.value].quando; };
+  const grupos = () => { gr.innerHTML = esc(opcoes(perfisDo(REGIMES[r.value].horas).map(([k, f]) => [k, f.nome]), ult?.perfil)); quando(); }; r.onchange = grupos; gr.onchange = quando; grupos();
 }
 async function criarPastas(s) { for (const p of ligadas()) await p.garantir(s.id, s.situacao); }
 
@@ -385,7 +481,7 @@ async function enviarArquivos(s, pasta, arquivos) {
 }
 function baixarTexto(nome, texto) { const u = URL.createObjectURL(new Blob([texto], { type: 'application/json' })); const a = Object.assign(document.createElement('a'), { href: u, download: nome }); a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
 const copiar = async (t, msg = 'Texto copiado.') => { await navigator.clipboard.writeText(t); avisar(msg); };
-function irPara(id) { const el = document.getElementById(`a-${id}`); if (!el) return; el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); el.classList.remove('realce'); requestAnimationFrame(() => el.classList.add('realce')); el.querySelector('input:not([readonly]),button')?.focus({ preventScroll: true }); }
+function irPara(id) { const el = document.getElementById(`a-${id}`); if (!el) return; el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); el.classList.remove('realce'); requestAnimationFrame(() => el.classList.add('realce')); (el.querySelector('input:not([readonly])') || el.querySelector('button'))?.focus({ preventScroll: true }); }
 
 const ACOES = {
   fechar: () => dlg.close(), 'ir-ajustes': () => { if (ui.sinc && ligadas().length) { avisar(ui.sinc, { erro: true }); return sincronizar(); } if (pastas.drive && !pastas.drive.ativo) return conectar('drive'); location.hash = '#/ajustes'; },
@@ -409,10 +505,17 @@ const ACOES = {
 <li>Em <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>, informe o nome e o e-mail. Em público, escolha "Interno". Se essa opção não aparecer, escolha "Externo" e inclua seu e-mail em usuários de teste.</li>
 <li>Em <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clientes</a>, crie um do tipo "Aplicativo da Web" e coloque esta origem JavaScript: <code>${location.origin}</code> <button type="button" class="link" data-acao="copiar" data-texto="${location.origin}">Copiar</button></li><li>Copie o ID do cliente e cole abaixo.</li></ol>
 <form data-envio="cliente"><label>ID do cliente<input name="id" required value="${cfg.clientId}" pattern="[0-9]+-[a-z0-9]+\\.apps\\.googleusercontent\\.com" title="Termina em .apps.googleusercontent.com" autocomplete="off"></label><p class="nota">Não cole a chave secreta. Ela não é usada aqui.</p><div class="acoes"><button class="botao">Salvar e conectar</button></div></form>`, 'largo'),
+  'aprovar-pit': async () => {
+    const s = rota().s; const erros = auditar(s, regime()).filter((i) => i.nivel === 'erro').length;
+    if (await perguntar(`Registrar a aprovação do PIT ${s.id}?`, `${erros ? `A conferência ainda aponta ${plural(erros, 'erro', 'erros')} neste PIT. ` : ''}As atividades e as horas ficam travadas e passam a ser a base do RAD. Isso só registra a aprovação aqui; nada é enviado ao SIGAA.`, 'Registrar aprovação') !== 'sim') return;
+    s.pit = 'aprovado'; mudou();
+  },
+  'executado-igual'() { rota().s.atividades.filter((a) => entra(a) && a.executado == null && a.prova === 'ok').forEach((a) => { a.executado = a.horas; }); mudou(); },
   situacao(b) { const s = rota().s; s.situacao = b.dataset.valor; mudou(); },
   'nova-turma': () => dialogoTurma(), 'editar-turma': (b) => dialogoTurma(rota().s.turmas.find((t) => t.id === b.dataset.id)),
   'tirar-turma'(b) { const s = rota().s; dlg.close(); const zerar = () => { recalcularAulas(s); if (!s.turmas.length) { const a = s.atividades.find((i) => i.tipo === 'aulas'); if (a) a.horas = 0; } }; remover(s.turmas, b.dataset.id, 'Turma', zerar); },
-  'nova-atividade': () => dialogoAtividade(), 'editar-atividade': (b) => dialogoAtividade(rota().s.atividades.find((a) => a.id === b.dataset.id)),
+  'nova-atividade': (b) => dialogoAtividade(null, b.dataset.tipo && { tipo: b.dataset.tipo, eixo: b.dataset.eixo, inciso: +b.dataset.inciso }), 'sugerir-obs'(b) { const s = rota().s; s.obs[b.dataset.id] = obsSugerida(s, b.dataset.id.split('-')[1]); mudou(); },
+  'nova-formacao': () => dialogoFormacao(), 'editar-formacao': (b) => dialogoFormacao(estado.d.docente.formacoes.find((f) => f.id === b.dataset.id)), 'tirar-formacao'(b) { dlg.close(); remover(estado.d.docente.formacoes, b.dataset.id, 'Formação'); }, 'editar-atividade': (b) => dialogoAtividade(rota().s.atividades.find((a) => a.id === b.dataset.id)),
   'tirar-atividade'(b) { dlg.close(); remover(rota().s.atividades, b.dataset.id, 'Atividade'); },
   'ajustar-preparacao'() { const s = rota().s; let a = s.atividades.find((i) => i.tipo === 'preparacao'); if (!a) { a = atividade({ tipo: 'preparacao' }); s.atividades.push(a); } a.horas = 0; const outras = totais(s).preparacao; a.horas = Math.max(0, arred(preparacaoIdeal(s) - outras)); mudou(); },
   'tirar-pendencia': (b) => remover(rota().s.pendencias, b.dataset.id, 'Pendência'),
@@ -429,14 +532,18 @@ const ACOES = {
     avisar(ligadas().length ? 'Este arquivo não está na pasta. Pode ter mudado de nome.' : 'Conecte a pasta PIT RAD para abrir o arquivo.', { erro: true });
   },
   folha(b) { ui.folha = b.dataset.valor; pintar(); $(`[data-acao=folha][data-valor=${ui.folha}]`).focus(); }, imprimir: () => print(), copiar: (b) => copiar(b.dataset.texto),
-  'copiar-folha'() { const s = rota().s; const rad = ui.folha === 'rad'; const l = s.situacao === 'afastamento' ? [s.textoAfastamento || s.portaria] : Object.entries(EIXOS).flatMap(([x, e]) => { const as = noPlano(s, x); return as.length ? ['', e.nome.toUpperCase(), ...as.map((a) => `- ${a.titulo}: ${h(a.horas)} por semana${rad ? `; feito: ${a.executado == null ? 'a preencher' : h(a.executado)}${a.justificativa ? `; justificativa: ${a.justificativa}` : ''}` : ''}`)] : []; }); return copiar([`${ui.folha.toUpperCase()} ${s.id}`, ...l, ...(s.situacao === 'afastamento' ? [] : ['', `Total: ${fmt(rad ? totais(s).executado : totais(s).planejado)}h`])].join('\n')); },
-  minutas() { const s = rota().s; const m = minutas(s, estado.d.docente); abrirDialogo('Minutas de declaração', html`<p>Textos nos modelos da IN 01/2022, já preenchidos com o seu plano. Só valem depois que o setor conferir e assinar.</p>${m.map((x) => html`<details id="m-${x.id}"><summary>${x.nome}</summary><pre>${x.texto}</pre><button type="button" class="botao leve" data-acao="copiar" data-texto="${x.texto}">Copiar</button></details>`)}`, 'largo'); },
+  'copiar-folha'() {
+    const s = rota().s; const rad = ui.folha === 'rad' && pitAprovado(s); const t = totais(s); const topo = `${rad ? 'RAD' : 'PIT'} ${s.id}`; if (s.situacao === 'afastamento') return copiar(`${topo}\n${s.textoAfastamento || s.portaria}`);
+    const l = Object.entries(EIXOS).flatMap(([x, e]) => { const itens = itensDoEixo(s, x).filter((i) => i.ativs.some(entra)); const obs = rad ? obsRad(s, x) : s.obs[`pit-${x}`]; return itens.length ? ['', `${e.nome.toUpperCase()}: ${fmt(t.porEixo[x])}h`, ...itens.map((i) => `${i.ref ? `${i.ref}. ` : ''}${i.texto}: ${fmt(i.horas)}h${rad ? `; executadas: ${fmt(i.executado)}h` : ''}`), ...(obs ? [`Observações: ${obs}`] : [])] : []; });
+    return copiar([topo, ...l, '', `Total planejado: ${fmt(t.planejado)}h`, ...(rad ? [`Total executado: ${fmt(t.executado)}h`] : [])].join('\n'));
+  },
+  minutas() { const s = rota().s; const m = minutas(s, estado.d.docente); abrirDialogo('Modelos de declaração', html`<p>Apêndices da IN 01/2022 preenchidos com o seu plano. Só valem depois que o setor conferir e assinar.</p>${m.map((x) => html`<details id="m-${x.id}"><summary>${x.nome}</summary><pre>${x.texto}</pre><button type="button" class="botao leve" data-acao="copiar" data-texto="${x.texto}">Copiar</button></details>`)}`, 'largo'); },
 };
 const ENVIOS = {
   pendencia(f) { rota().s.pendencias.push({ id: novoId(), texto: f.get('texto').trim(), feito: false }); mudou(); setTimeout(() => { const i = $('#nova-pend'); i.value = ''; i.focus(); }, 30); },
   atividade(f, el) {
     const s = rota().s; const txtH = f.get('horas'); const horas = numero(txtH); if (txtH.trim() && horas == null) throw new Error('Digite só números nas horas, como 2,5.');
-    const campos = { tipo: f.get('tipo'), eixo: f.get('eixo'), titulo: f.get('titulo').trim() || porId[f.get('tipo')]?.nome || 'Atividade', horas: horas == null ? null : arred(horas), certeza: f.get('certeza'), base: f.get('base').trim(), remunerada: f.has('remunerada') };
+    const campos = { tipo: f.get('tipo'), eixo: f.get('eixo'), inciso: f.get('tipo') === 'outra' ? numero(f.get('inciso')) : null, titulo: f.get('titulo').trim() || porId[f.get('tipo')]?.nome || 'Atividade', horas: horas == null ? null : arred(horas), certeza: f.get('certeza'), base: f.get('base').trim(), remunerada: f.has('remunerada') };
     if (el.dataset.id) Object.assign(s.atividades.find((a) => a.id === el.dataset.id), campos); else s.atividades.push(atividade(campos));
     recalcularAulas(s); dlg.close(); mudou();
   },
@@ -446,10 +553,11 @@ const ENVIOS = {
     if (el.dataset.id) Object.assign(s.turmas.find((t) => t.id === el.dataset.id), c); else s.turmas.push(turma(c));
     recalcularAulas(s); dlg.close(); mudou();
   },
+  formacao(f, el) { const l = estado.d.docente.formacoes; const c = Object.fromEntries(['nivel', 'subtipo', 'curso'].map((k) => [k, f.get(k).trim()])); if (el.dataset.id) Object.assign(l.find((x) => x.id === el.dataset.id), c); else l.push(formacao(c)); l.sort((a, b) => NIVEIS.indexOf(a.nivel) - NIVEIS.indexOf(b.nivel)); dlg.close(); mudou(); },
   async semestre(f) {
-    const id = f.get('id').trim(); if (sem(id)) throw new Error(`O semestre ${id} já existe.`); const ult = estado.d?.semestres.at(-1); estado.d ??= vazio();
+    const id = f.get('id').trim(); if (sem(id)) throw new Error(`O semestre ${id} já existe.`); const ult = estado.d?.semestres.at(-1); estado.d ??= vazio(); estado.d.docente.tipoRegime = f.get('tipoRegime'); mudarRegime(f.get('tipoRegime'));
     const ativs = f.getAll('copiar').map((i) => ult.atividades.find((a) => a.id === i)).map((a) => atividade({ tipo: a.tipo, eixo: a.eixo, titulo: a.titulo, horas: a.horas, base: a.base, remunerada: a.remunerada, certeza: 'confirmar' }));
-    const s = semestre({ id, inicio: f.get('inicio'), perfil: ult?.perfil, atividades: [...['aulas', 'preparacao', 'reunioes'].map((tipo) => atividade({ tipo, horas: tipo === 'reunioes' ? 2 : 0 })), ...ativs] });
+    const s = semestre({ id, inicio: f.get('inicio'), perfil: f.get('perfil'), atividades: [...['aulas', 'preparacao', ...(regime() === 20 ? [] : ['reunioes'])].map((tipo) => atividade({ tipo, horas: tipo === 'reunioes' ? 2 : 0 })), ...ativs] });
     estado.d.semestres.push(s); estado.d.semestres.sort((a, b) => a.id.localeCompare(b.id)); ui.extras = ui.extras.filter((i) => i !== id); dlg.close(); mudou(); location.hash = `#/s/${id}/pit`; await criarPastas(s); avisar(`Semestre ${id} criado.`);
   },
   extras(f) { for (const id of f.getAll('id')) estado.d.semestres.push(semestre({ id })); estado.d.semestres.sort((a, b) => a.id.localeCompare(b.id)); ui.extras = ui.extras.filter((i) => !sem(i)); dlg.close(); mudou(); },

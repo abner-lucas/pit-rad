@@ -1,6 +1,6 @@
 // Dados do docente: ficam neste navegador e na pasta PIT RAD. Nunca no código do site.
-import { ID_SEMESTRE, normaDe, horasTurmas, numero } from './calculo.js';
-import { EIXOS, PERFIS, porId } from './regras.js';
+import { ID_SEMESTRE, normaDe, horasTurmas, numero, pitAprovado } from './calculo.js';
+import { EIXOS, PERFIS, REGIMES, porId } from './regras.js';
 
 const CHAVE = 'pitrad:dados'; const CFG = 'pitrad:cfg';
 export const novoId = () => Math.random().toString(36).slice(2, 9);
@@ -9,13 +9,15 @@ const lista = (v) => (Array.isArray(v) ? v : []);
 const um = (v, opcoes, padrao) => (opcoes.includes(v) ? v : padrao);
 const link = (v) => (/^https:\/\//.test(v || '') ? txt(v, 500) : '');
 const data = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '');
-export const ESTADOS = ['rascunho', 'enviado', 'homologado'];
+export const NIVEIS = ['Graduação', 'Especialização', 'Mestrado', 'Doutorado', 'Pós-doutorado'];
+export const formacao = (f = {}) => ({ id: txt(f.id, 20).replace(/\W/g, '') || novoId(), nivel: um(f.nivel, NIVEIS, NIVEIS[0]), subtipo: txt(f.subtipo, 60), curso: txt(f.curso, 200) });
+export const ESTADOS = ['rascunho', 'enviado', 'aprovado', 'homologado'];
 
 export function atividade(a = {}) {
   const tipo = porId[a.tipo] ? a.tipo : 'outra';
   return {
     id: txt(a.id, 20).replace(/\W/g, '') || novoId(), tipo, eixo: um(a.eixo, Object.keys(EIXOS), porId[tipo]?.eixo || 'ensino'), titulo: txt(a.titulo, 300) || porId[tipo]?.nome || 'Atividade',
-    horas: numero(a.horas), certeza: um(a.certeza, ['proposta', 'confirmar'], 'proposta'), base: txt(a.base), remunerada: a.remunerada === true, fora: a.fora === true,
+    horas: numero(a.horas), certeza: um(a.certeza, ['proposta', 'confirmar'], 'proposta'), base: txt(a.base), inciso: Number.isInteger(a.inciso) && a.inciso > 0 && a.inciso < 18 ? a.inciso : null, remunerada: a.remunerada === true, fora: a.fora === true,
     executado: numero(a.executado), prova: um(a.prova, ['falta', 'parcial', 'ok'], 'falta'), provaNota: txt(a.provaNota), justificativa: txt(a.justificativa),
     arquivos: [...new Set(lista(a.arquivos).filter((c) => typeof c === 'string').map((c) => c.normalize('NFC')))],
   };
@@ -27,16 +29,17 @@ export function semestre(s = {}) {
   return {
     id: s.id, norma: um(s.norma, ['779', '194'], normaDe(s.id)), situacao: um(s.situacao, ['atividade', 'afastamento'], 'atividade'), perfil: um(s.perfil, Object.keys(PERFIS), 'geral'),
     pit: um(s.pit, ESTADOS, 'rascunho'), rad: um(s.rad, ESTADOS, 'rascunho'), inicio: data(s.inicio), portaria: txt(s.portaria), textoAfastamento: txt(s.textoAfastamento), arquivosAfastamento: lista(s.arquivosAfastamento).filter((c) => typeof c === 'string'),
-    notas: txt(s.notas, 20000), turmas: lista(s.turmas).map(turma), atividades: lista(s.atividades).map(atividade),
+    notas: txt(s.notas, 20000), mudancaFormacao: s.mudancaFormacao === true, parecerPit: txt(s.parecerPit), parecerRad: txt(s.parecerRad),
+    obs: Object.fromEntries(Object.keys(EIXOS).flatMap((x) => [`pit-${x}`, `rad-${x}`]).map((k) => [k, txt(s.obs?.[k])]).filter(([, v]) => v)), turmas: lista(s.turmas).map(turma), atividades: lista(s.atividades).map(atividade),
     pendencias: lista(s.pendencias).map((p) => ({ id: novoId(), texto: txt(p.texto, 2000), feito: p.feito === true })).filter((p) => p.texto),
     checklist: Object.fromEntries(Object.entries(s.checklist || {}).filter(([, v]) => v === true)), driveId: /^[\w-]{10,80}$/.test(s.driveId || '') ? s.driveId : '',
   };
 }
 export function normalizar(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.semestres)) throw new Error('Este arquivo não é um backup da plataforma.');
-  const vistos = new Set(); const dc = d.docente || {};
+  const vistos = new Set(); const dc = d.docente || {}; const tipo = um(String(dc.tipoRegime || ''), Object.keys(REGIMES), dc.regime === 20 ? '20' : 'DE');
   return {
-    versao: 1, revisao: txt(d.revisao, 60), docente: { nome: txt(dc.nome, 200), siape: txt(dc.siape, 20), campus: txt(dc.campus, 100), regime: dc.regime === 20 ? 20 : 40 },
+    versao: 1, revisao: txt(d.revisao, 60), docente: { nome: txt(dc.nome, 200), siape: txt(dc.siape, 20), campus: txt(dc.campus, 100), cargo: txt(dc.cargo, 120), formacoes: lista(dc.formacoes).map(formacao), tipoRegime: tipo, regime: REGIMES[tipo].horas },
     links: { drivePasta: /^[\w-]{10,80}$/.test(d.links?.drivePasta || '') ? d.links.drivePasta : '', normas: link(d.links?.normas) },
     semestres: d.semestres.map(semestre).filter((s) => !vistos.has(s.id) && vistos.add(s.id)).sort((a, b) => a.id.localeCompare(b.id)),
   };
@@ -53,8 +56,8 @@ export function apagarDaqui() { localStorage.removeItem(CHAVE); localStorage.rem
 export function marcarMudanca() { estado.d.revisao = `${new Date().toISOString()}-${novoId()}`; guardar(); }
 export { CHAVE };
 
-// As horas de aula saem das turmas. Sem turmas, ou com o PIT já homologado, o campo fica livre.
-export const aulasAutomaticas = (s) => s.turmas.length > 0 && s.pit !== 'homologado';
+// As horas de aula saem das turmas. Sem turmas o campo fica livre; com o PIT aprovado, nada muda.
+export const aulasAutomaticas = (s) => s.turmas.length > 0 && !pitAprovado(s);
 export function recalcularAulas(s) {
   if (!aulasAutomaticas(s)) return;
   let a = s.atividades.find((i) => i.tipo === 'aulas');
