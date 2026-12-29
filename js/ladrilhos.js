@@ -11,7 +11,7 @@ const MOTIVO = {
 };
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export function ladrilhos(s, { cols = 8, regime = 40, animar = false, mini = false } = {}) {
+export function ladrilhos(s, { cols = 8, regime = 40, animar = false, mini = false, horas = 'planejadas' } = {}) {
   const ps = pecas(s, regime); const p = 26; const extra = Math.max(0, ps.length - regime);
   const linhasBase = Math.ceil(regime / cols); const linhas = linhasBase + Math.ceil(extra / cols); const vao = extra ? 12 : 0;
   let o = '';
@@ -23,7 +23,7 @@ export function ladrilhos(s, { cols = 8, regime = 40, animar = false, mini = fal
     o += '</g>';
   });
   const t = totais(s);
-  const fala = `${fmt(t.planejado)} de ${regime} horas planejadas, ${fmt(t.comprovado)} comprovadas. ${Object.entries(EIXOS).map(([x, e]) => `${e.nome}: ${fmt(t.porEixo[x])}h`).join('; ')}.`;
+  const fala = `${fmt(t.planejado)} de ${regime} horas ${horas}, ${fmt(t.comprovado)} comprovadas. ${Object.entries(EIXOS).map(([x, e]) => `${e.nome}: ${fmt(t.porEixo[x])}h`).join('; ')}.`;
   return `<svg class="ladrilhos${animar ? ' animar' : ''}${mini ? ' mini' : ''}" viewBox="0 0 ${cols * p} ${linhas * p + vao}" role="img" aria-label="${esc(fala)}">${o}</svg>`;
 }
 export const motivo = (eixo) => `<svg class="motivo ${eixo}" viewBox="0 0 24 24" aria-hidden="true"><rect class="fundo" width="24" height="24" rx="2.5"/><path d="${MOTIVO[eixo]}"/></svg>`;

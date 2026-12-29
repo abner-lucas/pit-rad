@@ -1,5 +1,5 @@
 import { EIXOS, NORMAS, refDa, PERFIS, REGIMES, CALCULOS, perfisDo, CATALOGO, porId, CHECKLIST, DUVIDAS, PASTA_AFASTAMENTO, FORA_DO_PIT } from './regras.js';
-import { fmt, entra, numero, semanal, totais, auditar, auditarRad, auditarProvas, pitAprovado, memoria, horasTurmas, preparacaoIdeal, itensDoEixo, incisosDo, obsSugerida, obsRad, nomeTurma, proximoId, prazos, buscar, ID_SEMESTRE, normaDe, arred, soPlano, comprovadasDe, regimeDe, basesPara, continuaveis, turmasAnuais, limiteDe, saldo, rotulosSaldo, escolhasDoEixo, FILTROS_SALDO } from './calculo.js';
+import { fmt, entra, numero, semanal, totais, auditar, auditarRad, auditarProvas, naoFeita, comoExecutado, pitAprovado, memoria, horasTurmas, preparacaoIdeal, itensDoEixo, incisosDo, obsSugerida, obsRad, nomeTurma, proximoId, prazos, buscar, ID_SEMESTRE, normaDe, arred, soPlano, comprovadasDe, regimeDe, basesPara, continuaveis, turmasAnuais, limiteDe, saldo, rotulosSaldo, escolhasDoEixo, FILTROS_SALDO } from './calculo.js';
 import { estado, cfg, salvarCfg, carregar, guardar, marcarMudanca, normalizar, semestre, atividade, formacao, NIVEIS, turma, vazio, novoId, recalcularAulas, aulasAutomaticas, marcarProva, adicionarSemProva, incluirNoPlano, mudarSituacao, docenteDe, mudarRegime, continuar, continuarTurma, decidirSincronia, apagarDaqui, ESTADOS, CHAVE } from './estado.js';
 import { criarDrive, criarLocal, temPastaLocal, pastaGuardada, pastasDe } from './pastas.js';
 import { ladrilhos, motivo } from './ladrilhos.js';
@@ -170,10 +170,10 @@ function etapas(s) {
   const ok = nomes.map((_, i) => (i < 3 ? n(s.pit) > i : pitAprovado(s) && n(s.rad) > i - 3)); const atual = ok.indexOf(false);
   return html`<ol class="etapas">${nomes.map((x, i) => html`<li style="--i:${i}" class="${ok[i] ? 'feita' : i === atual ? 'atual' : ''}" ${i === atual ? cru('aria-current="step"') : ''}><span>${x}</span>${ok[i] ? html`<span class="so-leitor">, concluída</span>` : ''}</li>`)}</ol>`;
 }
-function lateral(s, itens, titulo) {
+function lateral(s, itens, titulo, rad) {
   const t = totais(s); const primeira = !ui.animou.has(s.id); ui.animou.add(s.id);
-  return html`<aside class="lateral"><p class="soma"><strong>${fmt(t.planejado)}</strong><span>de ${regimeDe(s)} horas planejadas<br>${fmt(t.comprovado)}h comprovadas</span></p>
-${cru(ladrilhos(s, { cols: 8, regime: regimeDe(s), animar: primeira }))}${legenda()}<h2>${titulo}</h2>${listaAuditoria(itens)}</aside>`;
+  return html`<aside class="lateral"><p class="soma"><strong>${fmt(rad ? t.executado : t.planejado)}</strong><span>de ${regimeDe(s)} horas ${rad ? 'executadas' : 'planejadas'}<br>${rad ? `${fmt(t.planejado)}h no PIT aprovado, ` : ''}${fmt(t.comprovado)}h comprovadas</span></p>
+${cru(ladrilhos(rad ? comoExecutado(s) : s, { cols: 8, regime: regimeDe(s), animar: primeira, horas: rad ? 'executadas' : 'planejadas' }))}${legenda()}<h2>${titulo}</h2>${listaAuditoria(itens)}</aside>`;
 }
 function blocoAfastamento(s, provas) {
   const arqs = s.arquivosAfastamento; const trava = pitAprovado(s) ? cru('readonly') : '';
@@ -204,12 +204,12 @@ ${l.length ? html`<div class="rolar" tabindex="0" role="region" aria-label="Form
 const cabecaEixo = (x, valor, n = 3) => html`<h${n} class="faixa-eixo">${cru(motivo(x))}${EIXOS[x].nome}<span>${valor}</span></h${n}>`;
 const nomeItem = (i) => html`<p class="item-nome">${i.ref ? html`<b>${i.ref.replace(/^Res\. \d+\/\d+ - /, '').replace(' - ', ', ')}</b> ` : ''}${i.texto}</p>`;
 function campoObs(s, doc, x, d = '') {
-  const k = `${doc}-${x}`; const v = s.obs[k] || ''; const sug = !v && !d && obsSugerida(s, x);
+  const k = `${doc}-${x}`; const v = s.obs[k] || ''; const sug = !v && !d && obsSugerida(doc === 'rad' ? comoExecutado(s) : s, x);
   return html`<div class="obs"><label for="obs-${k}">Observações</label><textarea id="obs-${k}" rows="1" data-campo="obs:${k}" ${d}>${v}</textarea>${sug ? html`<button type="button" class="link" data-acao="sugerir-obs" data-id="${k}">Preencher com a lista de atividades</button>` : ''}</div>`;
 }
 function abaPit(s) {
   const trava = pitAprovado(s);
-  const aviso = trava ? html`<div class="faixa-aviso"><p>PIT ${RAMO[s.pit]}. Ele é a base do RAD e não pode mais ser alterado aqui. Para corrigir, mude a situação do PIT para "Em preenchimento".</p><a class="botao leve" href="#/s/${s.id}/rad">Ir para o RAD</a></div>` : '';
+  const aviso = trava ? html`<div class="faixa-aviso"><p>PIT ${RAMO[s.pit]}. Ele é a referência do RAD e nada que você fizer no RAD o altera. Para corrigir o plano, reabra o PIT: mude a situação para "Em preenchimento".</p><a class="botao leve" href="#/s/${s.id}/rad">Ir para o RAD</a></div>` : '';
   const d = travaEm(trava); const inicio = html`${aviso}${secaoDados(s, d)}${secaoSituacao(s, 'pit')}`;
   if (s.situacao === 'afastamento') return html`<div class="principal">${inicio}${blocoAfastamento(s, false)}</div>`;
   const ideal = preparacaoIdeal(s); const t = totais(s); const falta = arred(regimeDe(s) - t.planejado);
@@ -267,15 +267,16 @@ ${Object.entries(EIXOS).map(([x, e]) => { const l = noPlano(s, x); return l.leng
 ${s.atividades.length ? '' : html`<p class="vazio">O PIT ainda não tem atividades. <a href="#/s/${s.id}/pit">Montar o PIT</a></p>`}${listaArquivos(s)}</div>${lateral(s, auditarProvas(s), 'Comprovantes por completar')}</div>`;
 }
 function abaRad(s) {
-  if (!pitAprovado(s)) return html`<section class="bloco"><h2>O RAD depende do PIT aprovado</h2><p>O RAD compara o que foi executado com o PIT aprovado. Situação do PIT ${s.id}: ${SITUACAO[s.pit].toLowerCase()}. Quando a coordenação aprovar no SIGAA, registre aqui: o plano fica travado e o RAD é aberto com as mesmas atividades e horas.</p><p class="fonte">${refDa(s.norma, 'IN 01/2022, art. 6º, §1º, p. 4')}</p>
+  if (!pitAprovado(s)) return html`<section class="bloco"><h2>O RAD depende do PIT aprovado</h2><p>O RAD registra o que foi executado e usa o PIT aprovado como referência. Situação do PIT ${s.id}: ${SITUACAO[s.pit].toLowerCase()}. Quando a coordenação aprovar no SIGAA, registre aqui: o plano fica travado e o RAD é aberto com as mesmas atividades e horas.</p><p class="fonte">${refDa(s.norma, 'IN 01/2022, art. 6º, §1º, p. 4')}</p>
 <div class="acoes"><button type="button" class="botao" data-acao="aprovar-pit">Registrar aprovação do PIT</button><a class="botao leve" href="#/s/${s.id}/pit">Voltar ao PIT</a><a class="botao leve" href="#/s/${s.id}/comprovantes">Juntar comprovantes</a></div></section>`;
   if (s.situacao === 'afastamento') return html`${secaoSituacao(s, 'rad')}${blocoAfastamento(s, true)}`;
   const t = totais(s); const l = s.atividades.filter(entra); const vazias = l.filter((a) => a.executado == null && a.horas != null && a.prova === 'ok').length; const completo = l.every((a) => a.executado != null || (a.horas == null && !a.extra));
-  return html`<div class="duas"><div class="principal">${secaoSituacao(s, 'rad')}<section class="bloco"><div class="barra"><h2>Atividades executadas</h2>${vazias ? html`<button type="button" class="botao leve" data-acao="executado-igual">Repetir as horas do PIT onde o comprovante está completo</button>` : ''}</div>
+  return html`<div class="duas"><div class="principal">${secaoSituacao(s, 'rad')}<section class="bloco"><div class="barra"><h2>Atividades executadas</h2>${vazias ? html`<button type="button" class="botao leve" data-acao="executado-igual">Repetir as horas do PIT onde o comprovante está completo</button>` : ''}<button type="button" class="botao" data-acao="novo-sem-prova">Adicionar atividade fora do PIT</button></div>
+<p>Informe o que foi feito, mesmo que seja diferente do planejado. Atividade não realizada fica com 0h. O PIT aprovado não muda.</p>
 <div class="rad-linha rad-cabeca" aria-hidden="true"><span>Atividades definidas</span><span>Planejadas</span><span>Executadas</span><span>Diferença</span><span>Comprovante</span></div>
 ${Object.keys(EIXOS).map((x) => { const itens = itensDoEixo(s, x).map((i) => ({ ...i, ativs: i.ativs.filter(entra) })).filter((i) => i.ativs.length); return itens.length ? html`<div class="eixo ${x}">${cabecaEixo(x, `${fmt(itens.reduce((n, i) => n + i.executado, 0))} de ${fmt(t.porEixo[x])} horas/relógio`)}${itens.map((i) => html`<div class="item">${nomeItem(i)}${i.ativs.map((a) => linhaRad(s, a))}</div>`)}${campoObs(s, 'rad', x)}</div>` : ''; })}
 <div class="rad-linha rad-total"><b>Total</b><span data-r="Planejadas">${fmt(t.planejado)}h</span><span data-r="Executadas">${fmt(t.executado)}h</span><span data-r="Diferença">${completo ? sinal(t.executado - t.planejado) : ''}</span><span></span></div>
-<div class="acoes"><a class="botao" href="#/s/${s.id}/comprovantes">Prosseguir para comprovação</a></div></section></div>${lateral(s, auditarRad(s), 'Conferência do RAD')}</div>`;
+<div class="acoes"><a class="botao" href="#/s/${s.id}/comprovantes">Prosseguir para comprovação</a></div></section></div>${lateral(s, auditarRad(s, regimeDe(s)), 'Conferência do RAD', true)}</div>`;
 }
 const sinal = (n) => `${arred(n) > 0 ? '+' : ''}${fmt(n).replace('-', '−')}h`;
 const PROVAS = [['falta', 'Falta'], ['parcial', 'Incompleto'], ['ok', 'Completo']];
@@ -283,9 +284,9 @@ const nomeProva = Object.fromEntries(PROVAS);
 const marcaFora = html` <span class="marca-texto">fora do PIT aprovado</span>`;
 function linhaRad(s, a) {
   const dif = a.executado == null || (a.horas == null && !a.extra) ? null : arred(a.executado - (a.horas ?? 0));
-  return html`<article class="rad-linha" id="a-${a.id}"><b>${a.titulo}${a.extra ? marcaFora : ''}</b><span data-r="Planejadas">${a.extra ? '0h' : h(a.horas)}</span>
+  return html`<article class="rad-linha" id="a-${a.id}"><b>${a.titulo}${a.extra ? html`${marcaFora} <button type="button" class="link" data-acao="editar-atividade" data-id="${a.id}" aria-label="Editar ${a.titulo}">Editar</button>` : ''}</b><span data-r="Planejadas">${a.extra ? '0h' : h(a.horas)}</span>
 <label class="horas" data-r="Executadas"><span class="so-leitor">Horas executadas por semana em ${a.titulo}</span><input id="e-${a.id}" inputmode="decimal" data-campo="ativ:${a.id}:executado" value="${a.executado == null ? '' : fmt(a.executado)}"><span aria-hidden="true">h</span></label>
-<span data-r="Diferença" class="${dif ? 'fora-limite' : ''}">${dif == null ? '' : sinal(dif)}</span><span data-r="Comprovante"><a href="#/s/${s.id}/comprovantes" class="prova-${a.prova}">${nomeProva[a.prova]}</a></span>
+<span data-r="Diferença">${dif == null ? '' : sinal(dif)}</span><span data-r="Comprovante">${naoFeita(s, a) ? 'Não se aplica' : html`<a href="#/s/${s.id}/comprovantes" class="prova-${a.prova}">${nomeProva[a.prova]}</a>`}</span>
 ${dif < 0 || a.justificativa ? html`<label class="inteira">Justificativa<textarea id="j-${a.id}" rows="2" data-campo="ativ:${a.id}:justificativa">${a.justificativa}</textarea></label>` : ''}</article>`;
 }
 function campoComprovadas(a) {
@@ -425,7 +426,8 @@ function editarCampo(el) {
   estado.d ??= vazio();
   if (grupo === 'doc') { estado.d.docente[k[0]] = v.trim(); if (k[0] === 'tipoRegime') estado.d.docente.regime = REGIMES[v].horas; }
   if (grupo === 'link') { if (v && !/^https:\/\//.test(v)) { avisar('Use um endereço que comece com https://', { erro: true }); return agendar(); } estado.d.links[k[0]] = v.trim(); }
-  if (grupo === 'sem') { if (k[0] === 'pit' || k[0] === 'rad') mudarSituacao(s, k[0], v, estado.d.docente); else if (k[0] === 'tipoRegime') { mudarRegime(s, v); regimeAtual(s); } else s[k[0]] = k[0] === 'mudancaFormacao' ? v === 'sim' : v; }
+  if (grupo === 'sem' && (k[0] === 'pit' || k[0] === 'rad')) return void trocarSituacao(s, k[0], v);
+  if (grupo === 'sem') { if (k[0] === 'tipoRegime') { mudarRegime(s, v); regimeAtual(s); } else s[k[0]] = k[0] === 'mudancaFormacao' ? v === 'sim' : v; }
   if (grupo === 'obs') { if (v.trim()) s.obs[k[0]] = v; else delete s.obs[k[0]]; }
   if (grupo === 'pend') s.pendencias.find((p) => p.id === k[0]).feito = v;
   if (grupo === 'check') { if (v) s.checklist[k[0]] = true; else delete s.checklist[k[0]]; }
@@ -435,6 +437,12 @@ function editarCampo(el) {
     if (['horas', 'executado', 'comprovadas'].includes(k[1])) { const n = numero(v); if (v.trim() && n == null) { avisar('Digite só números, como 2,5.', { erro: true }); return agendar(); } a[k[1]] = n == null ? null : arred(n); } else if (k[1] === 'usar') { if (a.extra) incluirNoPlano(a); else a.fora = !v; } else if (k[1] === 'prova') marcarProva(s, a, v); else a[k[1]] = v;
   }
   mudou();
+}
+// Só o docente reabre um PIT aprovado, e sempre com confirmação.
+async function trocarSituacao(s, doc, v) {
+  if (doc === 'pit' && pitAprovado(s) && !pitAprovado({ pit: v }) && await perguntar(`Reabrir o PIT ${s.id}?`, 'O plano volta a aceitar alterações e o RAD volta para "Em preenchimento". As horas executadas e os comprovantes continuam guardados.', 'Reabrir PIT') !== 'sim') return agendar();
+  $('#avisos').replaceChildren(); // um "Desfazer" antigo não pode mexer num PIT aprovado
+  mudarSituacao(s, doc, v, estado.d.docente); mudou();
 }
 // O semestre mais recente diz qual é o regime atual do docente.
 function regimeAtual(s) { if (s === estado.d.semestres.at(-1)) Object.assign(estado.d.docente, { tipoRegime: s.tipoRegime, regime: regimeDe(s) }); }
@@ -461,10 +469,10 @@ function dialogoAtividade(a, pre) {
 }
 function dialogoSemProva() {
   const s = rota().s; const ok = pitAprovado(s);
-  abrirDialogo('Adicionar item sem comprovação', html`<form data-envio="sem-prova">${ok ? html`<div class="faixa-aviso"><p>O PIT já foi aprovado. O item entra como "fora do PIT aprovado" e não altera o total planejado.</p>${avisoFora(s)}</div>` : html`<p>O PIT ainda está aberto: o item entra no plano e soma no total planejado.</p>`}
+  abrirDialogo(ok ? 'Adicionar atividade fora do PIT' : 'Adicionar item sem comprovação', html`<form data-envio="sem-prova">${ok ? html`<div class="faixa-aviso"><p>O PIT já foi aprovado. A atividade entra só no RAD, marcada como "fora do PIT aprovado". O PIT não muda.</p>${avisoFora(s)}</div>` : html`<p>O PIT ainda está aberto: o item entra no plano e soma no total planejado.</p>`}
 <div class="campos"><label class="largo">Eixo<select name="eixo" id="sp-eixo">${opcoes(Object.entries(EIXOS).map(([k, e]) => [k, e.nome]), 'ensino')}</select></label><label class="largo">Inciso<select name="item" id="sp-item"></select></label>
 <label class="largo" id="sp-tipo-campo">Atividade, conforme a norma<select name="tipo" id="sp-tipo"></select></label><label>Horas por semana<input name="horas" inputmode="decimal" required></label>
-<label class="largo">O que falta conseguir<textarea name="falta" rows="2" required maxlength="1500" placeholder="Ex.: declaração da coordenação com a carga horária"></textarea></label></div><div class="acoes"><button class="botao">Adicionar</button></div></form>`);
+<label class="largo">${ok ? 'O que falta para comprovar (deixe em branco se já tem o comprovante)' : 'O que falta conseguir'}<textarea name="falta" rows="2" ${ok ? '' : 'required'} maxlength="1500" placeholder="Ex.: declaração da coordenação com a carga horária"></textarea></label></div><div class="acoes"><button class="botao">Adicionar</button></div></form>`);
   const [eixo, item, tipo] = [$('#sp-eixo'), $('#sp-item'), $('#sp-tipo')]; let l = [];
   const tipos = () => { const t = l.find((i) => i.chave === item.value).tipos; tipo.innerHTML = esc(opcoes(t.length ? t.map((k) => [k, porId[k].max == null || s.norma !== '779' ? porId[k].nome : `${porId[k].nome} (até ${fmt(porId[k].max)}h)`]) : [['outra', 'Outra']])); $('#sp-tipo-campo').hidden = t.length < 2; };
   const itens = () => { l = escolhasDoEixo(s, eixo.value); item.innerHTML = esc(opcoes(l.map((i) => { const t = `${i.ref.split(' - ').slice(1).join(', ') || i.ref}: ${i.texto}`; return [i.chave, t.length > 90 ? `${t.slice(0, 88)}...` : t]; }))); tipos(); };
@@ -558,13 +566,13 @@ const ACOES = {
   'aprovar-pit': async () => {
     const s = rota().s; const erros = auditar(s, regimeDe(s)).filter((i) => i.nivel === 'erro').length;
     if (await perguntar(`Registrar a aprovação do PIT ${s.id}?`, `${erros ? `A conferência ainda aponta ${plural(erros, 'erro', 'erros')} neste PIT. ` : ''}As atividades e as horas ficam travadas e passam a ser a base do RAD. Isso só registra a aprovação aqui; nada é enviado ao SIGAA.`, 'Registrar aprovação') !== 'sim') return;
-    mudarSituacao(s, 'pit', 'aprovado', estado.d.docente); mudou();
+    await trocarSituacao(s, 'pit', 'aprovado');
   },
   'executado-igual'() { rota().s.atividades.filter((a) => entra(a) && a.executado == null && a.prova === 'ok').forEach((a) => { a.executado = a.horas; }); mudou(); },
   situacao(b) { const s = rota().s; s.situacao = b.dataset.valor; mudou(); },
   'nova-turma': () => dialogoTurma(), 'editar-turma': (b) => dialogoTurma(rota().s.turmas.find((t) => t.id === b.dataset.id)),
   'tirar-turma'(b) { const s = rota().s; dlg.close(); const zerar = () => { recalcularAulas(s); if (!s.turmas.length) { const a = s.atividades.find((i) => i.tipo === 'aulas' && !i.extra); if (a) a.horas = 0; } }; remover(s.turmas, b.dataset.id, 'Turma', zerar); },
-  'nova-atividade': (b) => dialogoAtividade(null, b.dataset.tipo && { tipo: b.dataset.tipo, eixo: b.dataset.eixo, inciso: +b.dataset.inciso }), 'sugerir-obs'(b) { const s = rota().s; s.obs[b.dataset.id] = obsSugerida(s, b.dataset.id.split('-')[1]); mudou(); },
+  'nova-atividade': (b) => dialogoAtividade(null, b.dataset.tipo && { tipo: b.dataset.tipo, eixo: b.dataset.eixo, inciso: +b.dataset.inciso }), 'sugerir-obs'(b) { const s = rota().s; const [doc, x] = b.dataset.id.split('-'); s.obs[b.dataset.id] = obsSugerida(doc === 'rad' ? comoExecutado(s) : s, x); mudou(); },
   'nova-formacao': () => dialogoFormacao(), 'editar-formacao': (b) => dialogoFormacao(estado.d.docente.formacoes.find((f) => f.id === b.dataset.id)), 'tirar-formacao'(b) { dlg.close(); remover(estado.d.docente.formacoes, b.dataset.id, 'Formação'); }, 'editar-atividade': (b) => dialogoAtividade(rota().s.atividades.find((a) => a.id === b.dataset.id)),
   'tirar-atividade'(b) { dlg.close(); const s = rota().s; const id = b.dataset.id; const ligadas = s.pendencias.filter((p) => p.atividade === id); remover(s.atividades, id, 'Atividade', () => { s.pendencias = s.pendencias.filter((p) => p.atividade !== id); if (s.atividades.some((a) => a.id === id)) s.pendencias.push(...ligadas); }); },
   'ajustar-preparacao'() { const s = rota().s; let a = s.atividades.find((i) => i.tipo === 'preparacao' && !i.extra); if (!a) { a = atividade({ tipo: 'preparacao' }); s.atividades.push(a); } a.horas = 0; const outras = totais(s).preparacao; a.horas = Math.max(0, arred(preparacaoIdeal(s) - outras)); mudou(); },
@@ -585,7 +593,7 @@ const ACOES = {
   folha(b) { ui.folha = b.dataset.valor; pintar(); $(`[data-acao=folha][data-valor=${ui.folha}]`).focus(); }, imprimir: () => print(), copiar: (b) => copiar(b.dataset.texto),
   'copiar-folha'() {
     const s = rota().s; const rad = ui.folha === 'rad' && pitAprovado(s); const t = totais(s); const topo = `${rad ? 'RAD' : 'PIT'} ${s.id}`; if (s.situacao === 'afastamento') return copiar(`${topo}\n${s.textoAfastamento || s.portaria}`);
-    const l = Object.entries(EIXOS).flatMap(([x, e]) => { const itens = itensDoEixo(rad ? s : soPlano(s), x).filter((i) => i.ativs.some(entra)); const obs = rad ? obsRad(s, x) : s.obs[`pit-${x}`]; return itens.length ? ['', `${e.nome.toUpperCase()}: ${fmt(t.porEixo[x])}h`, ...itens.map((i) => `${i.ref ? `${i.ref}. ` : ''}${i.texto}: ${fmt(i.horas)}h${rad ? `; executadas: ${fmt(i.executado)}h` : ''}${i.ativs.some((a) => entra(a) && a.extra) ? ` (fora do PIT aprovado: ${i.ativs.filter((a) => entra(a) && a.extra).map((a) => `${a.titulo}, ${h(a.executado)}`).join('; ')})` : ''}`), ...(obs ? [`Observações: ${obs}`] : [])] : []; });
+    const l = Object.entries(EIXOS).flatMap(([x, e]) => { const itens = itensDoEixo(rad ? s : soPlano(s), x).filter((i) => i.ativs.some(entra)); const obs = rad ? obsRad(s, x) : s.obs[`pit-${x}`]; return itens.length ? ['', `${e.nome.toUpperCase()}: ${fmt(rad ? itens.reduce((n, i) => n + i.executado, 0) : t.porEixo[x])}h`, ...itens.map((i) => `${i.ref ? `${i.ref}. ` : ''}${i.texto}: ${fmt(i.horas)}h${rad ? `; executadas: ${fmt(i.executado)}h` : ''}${i.ativs.some((a) => entra(a) && a.extra) ? ` (fora do PIT aprovado: ${i.ativs.filter((a) => entra(a) && a.extra).map((a) => `${a.titulo}, ${h(a.executado)}`).join('; ')})` : ''}`), ...(obs ? [`Observações: ${obs}`] : [])] : []; });
     return copiar([topo, ...l, '', `Total planejado: ${fmt(t.planejado)}h`, ...(rad ? [`Total executado: ${fmt(t.executado)}h`] : [])].join('\n'));
   },
   minutas() { const s = rota().s; const m = minutas(s, docente(s, 'rad')); abrirDialogo('Modelos de declaração', html`<p>Apêndices da ${NORMAS[s.norma].instrucao} preenchidos com o seu plano. Só valem depois que o setor conferir e assinar.</p>${m.map((x) => html`<details id="m-${x.id}"><summary>${x.nome}</summary><pre>${x.texto}</pre><button type="button" class="botao leve" data-acao="copiar" data-texto="${x.texto}">Copiar</button></details>`)}`, 'largo'); },
@@ -600,11 +608,11 @@ const ENVIOS = {
     recalcularAulas(s); dlg.close(); mudou();
   },
   'sem-prova'(f) {
-    const s = rota().s; const horas = numero(f.get('horas')); if (!horas) throw new Error('Digite as horas por semana só com números, como 2,5.'); const falta = f.get('falta').trim(); if (!falta) throw new Error('Escreva o que falta conseguir.');
+    const s = rota().s; const horas = numero(f.get('horas')); if (!horas) throw new Error('Digite as horas por semana só com números, como 2,5.'); const falta = f.get('falta').trim(); if (!falta && !pitAprovado(s)) throw new Error('Escreva o que falta conseguir.');
     const tipo = f.get('tipo'); if (tipo === 'aulas' && aulasAutomaticas(s)) throw new Error('As aulas saem das turmas. Adicione a turma na aba PIT.');
     const i = escolhasDoEixo(s, f.get('eixo')).find((x) => x.chave === f.get('item'));
     const a = adicionarSemProva(s, { tipo, eixo: f.get('eixo'), inciso: i.inciso, titulo: porId[tipo]?.nome || i.texto, horas, falta });
-    ui.filtroSaldo = 'todos'; dlg.close(); mudou(); avisar('Item e pendência adicionados.'); setTimeout(() => irPara(a.id), 60);
+    ui.filtroSaldo = 'todos'; dlg.close(); mudou(); avisar(falta ? 'Item e pendência adicionados.' : 'Atividade adicionada.'); setTimeout(() => irPara(a.id), 60);
   },
   turma(f, el) {
     const s = rota().s; const ch = numero(f.get('chSemestre')); if (ch == null) throw new Error('Digite as horas do semestre só com números.');

@@ -54,6 +54,7 @@ export function totais(s) {
   return { planejado, firme, aConfirmar: arred(planejado - firme), comprovado, executado, porEixo, aulas: tipo('aulas'), preparacao: tipo('preparacao'), reunioes: tipo('reunioes') };
 }
 
+const ORDEM = { erro: 0, alerta: 1, dica: 2 };
 // Só o que precisa de decisão. nivel: erro (a DE devolve), alerta (confira), dica.
 export function auditar(s, regime = 40) {
   if (s.situacao === 'afastamento') return s.portaria?.trim() ? [] : refs(s, [{ nivel: 'erro', texto: 'Informe a portaria de afastamento.', ref: 'IN 01/2022, art. 2º, §5º, p. 2' }]);
@@ -101,33 +102,39 @@ export function auditar(s, regime = 40) {
   if (s.id > CONFERIDA_ATE) add('dica', `As normas foram conferidas até ${CONFERIDA_ATE}. Confirme com a DE se a ${NORMAS[s.norma].resolucao} e a ${NORMAS[s.norma].instrucao} ainda valem em ${s.id}.`);
   const conf = s.atividades.filter((a) => a.certeza === 'confirmar' && a.horas != null && entra(a)).length;
   if (conf) add('dica', `${conf} ${conf > 1 ? 'atividades ainda dependem' : 'atividade ainda depende'} de confirmação (${fmt(t.aConfirmar)}h).`);
-  const ordem = { erro: 0, alerta: 1, dica: 2 };
-  return refs(s, r.sort((a, b) => ordem[a.nivel] - ordem[b.nivel]));
+  return refs(s, r.sort((a, b) => ORDEM[a.nivel] - ORDEM[b.nivel]));
 }
+
+// Planejada e não realizada (0h no RAD): não há o que comprovar.
+export const naoFeita = (s, a) => pitAprovado(s) && a.executado === 0;
+// O semestre visto pelo que foi executado, para conferir o RAD com as mesmas regras do PIT.
+export const comoExecutado = (s) => ({ ...s, atividades: s.atividades.filter((a) => a.executado !== 0).map((a) => ({ ...a, horas: a.executado, extra: false, certeza: 'proposta' })) });
 
 export function auditarProvas(s) {
   if (s.situacao === 'afastamento') return s.arquivosAfastamento?.length ? [] : [{ nivel: 'erro', texto: 'Falta vincular o arquivo da portaria de afastamento.' }];
   const r = [];
   for (const a of s.atividades) {
-    if (!entra(a)) continue;
+    if (!entra(a) || naoFeita(s, a)) continue;
     if (a.prova !== 'ok') r.push({ nivel: a.prova === 'parcial' ? 'alerta' : 'erro', texto: `${a.titulo}: ${a.prova === 'parcial' ? 'comprovante incompleto' : 'sem comprovante'}.`, ref: porId[a.tipo]?.ref, ativ: a.id });
   }
   return refs(s, r);
 }
-// RAD = comparação do executado com o PIT aprovado.
-export function auditarRad(s) {
+// O RAD precisa cumprir a norma, não repetir o PIT. A diferença para o PIT é só informação.
+export function auditarRad(s, regime = 40) {
   const r = auditarProvas(s); if (s.situacao === 'afastamento') return r;
   const semHoras = s.atividades.filter((i) => entra(i) && i.horas != null && i.executado == null);
   if (semHoras.length > 1) r.unshift({ nivel: 'erro', texto: `Informe as horas executadas em ${semHoras.length} atividades.`, ref: 'IN 01/2022, art. 6º, p. 4', ativ: semHoras[0].id });
   for (const a of s.atividades.filter((i) => entra(i) && i.horas != null)) {
     const p = (texto, nivel = 'alerta') => r.push({ nivel, texto: `${a.titulo}: ${texto}`, ref: 'IN 01/2022, art. 6º, p. 4', ativ: a.id });
     if (a.executado == null) { if (semHoras.length === 1) p('informe as horas executadas.', 'erro'); }
-    else if (a.executado > a.horas) p(`executado acima do PIT aprovado em ${fmt(a.executado - a.horas)}h.`);
-    else if (a.executado < a.horas && !a.justificativa?.trim()) p(`faltaram ${fmt(a.horas - a.executado)}h. Escreva a justificativa.`);
+    else if (a.executado > a.horas) p(`${fmt(a.executado - a.horas)}h acima do PIT aprovado.`, 'dica');
+    else if (a.executado < a.horas && !a.justificativa?.trim()) p(`${fmt(a.horas - a.executado)}h abaixo do PIT aprovado. Uma justificativa ajuda na análise da coordenação.`, 'dica');
   }
   const extras = s.atividades.filter((a) => entra(a) && a.extra);
   if (extras.length) r.push({ nivel: 'alerta', texto: `Fora do PIT aprovado: ${extras.map((a) => a.titulo).join('; ')}. ${FORA_DO_PIT[s.norma].texto}`, ref: FORA_DO_PIT[s.norma].ref, ativ: extras[0].id });
-  return refs(s, r);
+  // Com horas ainda por informar, a soma e as faixas do grupo dariam erro falso.
+  const norma = semHoras.length ? [] : auditar(comoExecutado(s), regime);
+  return [...norma, ...refs(s, r)].sort((a, b) => ORDEM[a.nivel] - ORDEM[b.nivel]);
 }
 
 export function grupoIndicado(s) {

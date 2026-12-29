@@ -94,7 +94,7 @@ export function marcarProva(s, a, prova) {
 export function adicionarSemProva(s, { tipo, eixo, inciso, titulo, horas, falta }) {
   const extra = pitAprovado(s); const n = arred(horas);
   const a = atividade({ tipo, eixo, inciso: tipo === 'outra' ? inciso : null, titulo, extra, horas: n, executado: extra ? n : null });
-  s.atividades.push(a); s.pendencias.push({ id: novoId(), texto: `${a.titulo}: ${falta}`, feito: false, atividade: a.id });
+  s.atividades.push(a); if (falta) s.pendencias.push({ id: novoId(), texto: `${a.titulo}: ${falta}`, feito: false, atividade: a.id });
   return a;
 }
 // PIT reaberto: o item de fora passa a fazer parte do plano.

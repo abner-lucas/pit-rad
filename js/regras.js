@@ -91,7 +91,7 @@ export const CALCULOS = [
   ['Preparação e atendimento', 'horas de aula − horas de reunião', 'Preparação e reuniões, juntas, são iguais às aulas. De 1 a 2h são de atendimento ao aluno.', IN('art. 15, §§1º e 2º', 10)],
   ['Reuniões', 'até 2h por semana', 'No regime de 20h, as reuniões já estão dentro da preparação.', RES('arts. 21 e 23 a 26', 10)],
   ['Demais atividades', 'regime − aulas − preparação − reuniões', 'Orientação, projetos de ensino, pesquisa, extensão, gestão e representação.', RES('Anexo', 17)],
-  ['RAD', 'horas executadas − horas aprovadas no PIT', 'Resultado negativo pede justificativa. A base é o PIT aprovado.', IN('art. 6º, §1º', 4)],
+  ['RAD', 'horas executadas − horas aprovadas no PIT', 'Serve de comparação. O que o RAD precisa cumprir são as horas do regime e os limites da norma.', IN('art. 6º, §1º', 4)],
 ];
 
 // Lido na IN 01/2022 inteira e nos arts. 33 a 38 da Res. 779/2022: nenhum trata de atividade incluída depois da aprovação do PIT.
@@ -212,6 +212,7 @@ export const DUVIDAS = [
   ['Qual o prazo do RAD?', 'O RAD deve estar homologado até 30 dias depois do início do semestre seguinte.', IN('art. 8º, §3º', 5)],
   ['Perdi o prazo. O que acontece?', 'Você é notificado e tem 5 dias para justificar por processo. Com a justificativa aceita, o prazo reabre por até 48 horas. Sem ela, há desconto das horas de apoio ao ensino de 30 dias, e o preenchimento continua obrigatório.', IN('arts. 3º e 8º', 3)],
   ['Quando posso preencher o RAD?', 'Depois que o PIT for aprovado. O SIGAA só libera o formulário do RAD para quem tem o PIT aprovado, porque o RAD presta contas do que foi planejado.', IN('art. 6º, §1º', 4)],
+  ['O RAD precisa ser igual ao PIT?', 'As normas não exigem as mesmas horas. O PIT é um instrumento de planejamento e o RAD relata o que foi executado, com comprovantes. A IN diz que cabe ao docente executar o que planejou, então vale justificar o que ficou de fora. Ela não trata de atividade feita fora do PIT: confirme com a Direção de Ensino.', `${RES('arts. 34 e 37', 14)}. ${IN('arts. 5º a 7º', '4 e 5')}`],
   ['Estou afastado. Preciso preencher?', 'Sim. No afastamento por todo o semestre, preencha o PIT informando a condição e a portaria ou o processo. Se o afastamento começou no meio, o RAD cobre o período trabalhado.', IN('art. 2º, §5º e art. 6º, §3º', 2)],
   ['Posso lançar aula em stricto sensu de outra instituição?', 'Sim, com documento assinado pela coordenação do programa, informando a disciplina, a carga horária e o semestre.', IN('art. 32', 15)],
   ['Projeto de extensão dentro da disciplina é ensino ou extensão?', 'Se faz parte da carga de uma disciplina obrigatória, é ensino. Se é um componente específico de extensão, é extensão.', IN('art. 11', 7)],
