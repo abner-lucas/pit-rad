@@ -1,5 +1,5 @@
 // Contas do PIT/RAD. Sem tela e sem rede, para poder testar.
-import { SEMANAS, PERFIS, EIXOS, CATALOGO, porId, TIPOS_AMPLIADO, TIPOS_INOVACAO, INCISOS, ITEM_DO_TIPO } from './regras.js';
+import { SEMANAS, PERFIS, EIXOS, CATALOGO, porId, TIPOS_AMPLIADO, TIPOS_INOVACAO, INCISOS, ITEM_DO_TIPO, FORA_DO_PIT } from './regras.js';
 
 export const arred = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const fmt = (n) => arred(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -27,6 +27,14 @@ export const entra = (a) => !a.remunerada && !a.fora;
 const horasDe = (a) => (entra(a) ? Number(a.horas) || 0 : 0);
 const soma = (l, f) => arred(l.reduce((t, i) => t + (f(i) || 0), 0));
 
+// extra: lançada depois da aprovação do PIT. Não tem horas planejadas, só executadas.
+export const soPlano = (s) => ({ ...s, atividades: s.atividades.filter((a) => !a.extra) });
+// Completo sugere as horas da atividade, Falta vale 0 e Incompleto fica null até o docente informar.
+export function comprovadasDe(a) {
+  if (a.prova === 'falta') return 0;
+  return a.comprovadas ?? (a.prova === 'ok' ? a.executado ?? a.horas ?? null : null);
+}
+
 export const horasTurmas = (s) => Math.round(soma(s.turmas.filter((t) => t.conta), (t) => t.chSemestre / SEMANAS) * 10) / 10;
 
 export function totais(s) {
@@ -35,7 +43,7 @@ export function totais(s) {
   const porEixo = Object.fromEntries(Object.keys(EIXOS).map((x) => [x, soma(todas.filter((a) => a.eixo === x), horasDe)]));
   const planejado = soma(todas, horasDe);
   const firme = soma(firmes, horasDe);
-  const comprovado = soma(todas.filter((a) => a.prova === 'ok'), (a) => (entra(a) ? (a.executado ?? a.horas) : 0));
+  const comprovado = soma(todas, (a) => (entra(a) ? comprovadasDe(a) : 0));
   const executado = soma(todas, (a) => (entra(a) ? a.executado : 0));
   const tipo = (t) => soma(doTipo(s, t), horasDe);
   return { planejado, firme, aConfirmar: arred(planejado - firme), comprovado, executado, porEixo, aulas: tipo('aulas'), preparacao: tipo('preparacao'), reunioes: tipo('reunioes') };
@@ -44,7 +52,7 @@ export function totais(s) {
 // Só o que precisa de decisão. nivel: erro (a DE devolve), alerta (confira), dica.
 export function auditar(s, regime = 40) {
   if (s.situacao === 'afastamento') return s.portaria?.trim() ? [] : [{ nivel: 'erro', texto: 'Informe a portaria de afastamento.', ref: 'IN 01/2022, art. 2º, §5º, p. 2' }];
-  const r = []; const t = totais(s); const add = (nivel, texto, ref, ativ) => r.push({ nivel, texto, ref, ativ });
+  s = soPlano(s); const r = []; const t = totais(s); const add = (nivel, texto, ref, ativ) => r.push({ nivel, texto, ref, ativ });
   if (t.planejado > regime) add('erro', `Passa de ${regime}h em ${fmt(t.planejado - regime)}h. Escolha o que tirar ou reduzir.`, 'IN 01/2022, art. 4º, p. 3');
   if (t.planejado < regime) add('erro', `Faltam ${fmt(regime - t.planejado)}h para fechar ${regime}h.`, 'IN 01/2022, art. 4º, p. 3');
   if (s.norma !== '779') {
@@ -110,6 +118,8 @@ export function auditarRad(s) {
     else if (a.executado > a.horas) p(`executado acima do PIT aprovado em ${fmt(a.executado - a.horas)}h.`);
     else if (a.executado < a.horas && !a.justificativa?.trim()) p(`faltaram ${fmt(a.horas - a.executado)}h. Escreva a justificativa.`);
   }
+  const extras = s.atividades.filter((a) => entra(a) && a.extra);
+  if (extras.length) r.push({ nivel: 'alerta', texto: `Fora do PIT aprovado: ${extras.map((a) => a.titulo).join('; ')}. ${FORA_DO_PIT[s.norma].texto}`, ref: FORA_DO_PIT[s.norma].ref, ativ: extras[0].id });
   return r;
 }
 
@@ -165,12 +175,65 @@ export function itensDoEixo(s, eixo) {
   const resto = soltos.filter((a) => !naIN(a)); if (resto.length) itens.push(mk(`${eixo}-sem`, '', 'Sem item correspondente no formulário', resto));
   return itens;
 }
+// Itens do formulário para escolher, com os tipos da norma que cabem em cada um.
+export function escolhasDoEixo(s, eixo) {
+  const tipos = CATALOGO.map((c) => [c, incisoDe(s, { tipo: c.id, eixo, titulo: '' })]);
+  const l = itensDoEixo({ ...s, atividades: [] }, eixo).map((i) => ({ chave: i.chave, ref: i.ref, texto: i.texto, inciso: i.inciso, tipos: tipos.filter(([, n]) => n === i.inciso).map(([c]) => c.id) }));
+  if (s.norma === '779') for (const [c, n] of tipos) if (c.eixo === eixo && n == null) l.push({ chave: `${eixo}-${c.id}`, ref: c.ref, texto: c.nome, inciso: null, tipos: [c.id] });
+  return l;
+}
 export const incisosDo = (norma, eixo) => { const [art, l] = INCISOS[norma][eixo]; return l.map((t, i) => [i + 1, Array.isArray(t) ? `${t[1]}, ${t[0]}` : `${art}, ${ROMANO[i + 1]}: ${t}`]); };
 export const nomeTurma = (s, t) => `[SIGAA] ${t.turma} (${s.id.replace('.', '/')}) ${[t.codigo, t.disciplina].filter(Boolean).join(' - ')} (${fmt(t.chSemestre)} H/R dedicadas no período)`.replace(/ +/g, ' ');
 // O SIGAA só mostra a hora por item. O que foi feito em cada item vai no campo Observações.
 export const obsSugerida = (s, eixo) => itensDoEixo(s, eixo).map((i) => [i, i.ativs.filter((a) => entra(a) && a.horas && !['aulas', 'preparacao', 'reunioes'].includes(a.tipo))]).filter(([, l]) => l.length)
   .map(([i, l]) => `${i.ref.split(' - ').slice(1).join(', ') || 'Outras'}: ${l.map((a) => `${a.titulo} (${fmt(a.horas)}h)`).join('; ')}.`).join('\n');
 export const obsRad = (s, eixo) => [s.obs?.[`rad-${eixo}`], ...s.atividades.filter((a) => a.eixo === eixo && entra(a) && a.justificativa?.trim()).map((a) => `${a.titulo}: ${a.justificativa.trim()}`)].filter(Boolean).join('\n');
+
+// Limite semanal da atividade. Aulas e preparação usam o máximo do grupo; o de TCC é por turma e não gera excesso aqui.
+export function limiteDe(s, a) {
+  if (s.norma !== '779' || (s.perfil === 'cd12' && DO_GRUPO.includes(a.tipo))) return null;
+  return ['aulas', 'preparacao'].includes(a.tipo) ? PERFIS[s.perfil][a.tipo][1] : porId[a.tipo]?.max ?? null;
+}
+const DO_GRUPO = ['aulas', 'preparacao', 'reunioes']; // o limite vale para a soma dos lançamentos
+const PARCELAS = ['planejadas', 'executadas', 'comprovadas', 'falta', 'faltaPit', 'excessoPit', 'excessoLimite', 'foraPit'];
+const acima = (a, b) => Math.max(0, arred(a - b));
+
+// Saldo de horas por atividade, item, eixo e total. Faltas e excessos são somados à parte: um não compensa o outro.
+export function saldo(s, regime = 40) {
+  const usado = {};
+  const linha = (a) => {
+    const planejadas = horasDe(a); const executadas = a.executado ?? null; const comprovadas = comprovadasDe(a); const alvo = executadas ?? a.horas ?? null;
+    const feito = Math.max(executadas ?? 0, comprovadas ?? 0); const limite = limiteDe(s, a); const maior = Math.max(planejadas, feito);
+    let excessoLimite = 0;
+    if (limite != null && a.tipo !== 'tcc') { const antes = DO_GRUPO.includes(a.tipo) ? usado[a.tipo] || 0 : 0; excessoLimite = arred(acima(antes + maior, limite) - acima(antes, limite)); usado[a.tipo] = antes + maior; }
+    return { a, planejadas, executadas, comprovadas, limite, alvo, informar: a.prova === 'parcial' && comprovadas == null, falta: acima(alvo ?? 0, comprovadas ?? 0), faltaPit: a.extra || executadas == null ? 0 : acima(planejadas, executadas),
+      excessoPit: a.extra || a.horas == null ? 0 : acima(feito, planejadas), excessoLimite, foraPit: a.extra ? feito : 0 };
+  };
+  const somar = (l) => Object.fromEntries(PARCELAS.map((k) => [k, k === 'executadas' && l.every((i) => i[k] == null) ? null : soma(l, (i) => i[k])]));
+  const eixos = Object.keys(EIXOS).map((eixo) => {
+    const itens = itensDoEixo(s, eixo).map((i) => ({ ref: i.ref, texto: i.texto, chave: i.chave, linhas: i.ativs.filter(entra).map(linha) })).filter((i) => i.linhas.length).map((i) => ({ ...i, soma: somar(i.linhas) }));
+    return { eixo, itens, soma: somar(itens.map((i) => i.soma)) };
+  }).filter((e) => e.itens.length);
+  const total = somar(eixos.map((e) => e.soma));
+  return { eixos, total: { ...total, regime, faltaRegime: acima(regime, total.planejadas), excessoRegime: acima(total.planejadas, regime) } };
+}
+// Texto do saldo. A cor só repete o que o texto diz.
+export function rotulosSaldo(l) {
+  const f = (n) => `${n < 2 ? 'falta' : 'faltam'} ${fmt(n)}h`;
+  const r = [l.falta && ['falta', `${f(l.falta)} de comprovação`], l.faltaPit && ['falta', `${f(l.faltaPit)} de execução`], l.faltaRegime && ['falta', `${f(l.faltaRegime)} no PIT para ${l.regime}h`],
+    l.excessoPit && ['excesso-pit', `${fmt(l.excessoPit)}h em excesso sobre o PIT`], l.excessoLimite && ['excesso-limite', `${fmt(l.excessoLimite)}h em excesso sobre o limite`], l.excessoRegime && ['excesso-limite', `${fmt(l.excessoRegime)}h em excesso sobre as ${l.regime}h`]].filter(Boolean);
+  if (l.a && l.alvo == null) r.push(['falta', 'horas a definir']); else if (l.a && !r.length && l.alvo === 0) r.push(['neutro', 'sem horas']);
+  if (l.informar) r.push(['falta', 'informe as horas comprovadas']);
+  if (!r.length) r.push(['completo', 'completo']);
+  if (l.foraPit) r.push(['excesso-pit', `${fmt(l.foraPit)}h fora do PIT aprovado`]);
+  return r.map(([tipo, texto]) => ({ tipo, texto }));
+}
+export const FILTROS_SALDO = {
+  todos: ['Todos', () => true],
+  'sem-prova': ['Sem comprovação', (l) => l.a.prova === 'falta'],
+  faltando: ['Faltando horas', (l) => l.falta > 0 || l.faltaPit > 0],
+  excesso: ['Em excesso', (l) => l.excessoPit > 0 || l.excessoLimite > 0],
+};
 
 export function prazos(s, seguinte) {
   const mais = (iso, d) => { if (!iso) return null; const x = new Date(iso + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };

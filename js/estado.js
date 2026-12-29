@@ -1,5 +1,5 @@
 // Dados do docente: ficam neste navegador e na pasta PIT RAD. Nunca no código do site.
-import { ID_SEMESTRE, normaDe, horasTurmas, numero, pitAprovado } from './calculo.js';
+import { ID_SEMESTRE, normaDe, horasTurmas, numero, pitAprovado, arred } from './calculo.js';
 import { EIXOS, PERFIS, REGIMES, porId } from './regras.js';
 
 const CHAVE = 'pitrad:dados'; const CFG = 'pitrad:cfg';
@@ -17,8 +17,8 @@ export function atividade(a = {}) {
   const tipo = porId[a.tipo] ? a.tipo : 'outra';
   return {
     id: txt(a.id, 20).replace(/\W/g, '') || novoId(), tipo, eixo: um(a.eixo, Object.keys(EIXOS), porId[tipo]?.eixo || 'ensino'), titulo: txt(a.titulo, 300) || porId[tipo]?.nome || 'Atividade',
-    horas: numero(a.horas), certeza: um(a.certeza, ['proposta', 'confirmar'], 'proposta'), base: txt(a.base), inciso: Number.isInteger(a.inciso) && a.inciso > 0 && a.inciso < 18 ? a.inciso : null, remunerada: a.remunerada === true, fora: a.fora === true,
-    executado: numero(a.executado), prova: um(a.prova, ['falta', 'parcial', 'ok'], 'falta'), provaNota: txt(a.provaNota), justificativa: txt(a.justificativa),
+    horas: a.extra === true ? null : numero(a.horas), extra: a.extra === true, certeza: um(a.certeza, ['proposta', 'confirmar'], 'proposta'), base: txt(a.base), inciso: Number.isInteger(a.inciso) && a.inciso > 0 && a.inciso < 18 ? a.inciso : null, remunerada: a.remunerada === true, fora: a.fora === true,
+    executado: numero(a.executado), comprovadas: numero(a.comprovadas), prova: um(a.prova, ['falta', 'parcial', 'ok'], 'falta'), provaNota: txt(a.provaNota), justificativa: txt(a.justificativa),
     arquivos: [...new Set(lista(a.arquivos).filter((c) => typeof c === 'string').map((c) => c.normalize('NFC')))],
   };
 }
@@ -31,7 +31,7 @@ export function semestre(s = {}) {
     pit: um(s.pit, ESTADOS, 'rascunho'), rad: um(s.rad, ESTADOS, 'rascunho'), inicio: data(s.inicio), portaria: txt(s.portaria), textoAfastamento: txt(s.textoAfastamento), arquivosAfastamento: lista(s.arquivosAfastamento).filter((c) => typeof c === 'string'),
     notas: txt(s.notas, 20000), mudancaFormacao: s.mudancaFormacao === true, parecerPit: txt(s.parecerPit), parecerRad: txt(s.parecerRad),
     obs: Object.fromEntries(Object.keys(EIXOS).flatMap((x) => [`pit-${x}`, `rad-${x}`]).map((k) => [k, txt(s.obs?.[k])]).filter(([, v]) => v)), turmas: lista(s.turmas).map(turma), atividades: lista(s.atividades).map(atividade),
-    pendencias: lista(s.pendencias).map((p) => ({ id: novoId(), texto: txt(p.texto, 2000), feito: p.feito === true })).filter((p) => p.texto),
+    pendencias: lista(s.pendencias).map((p) => ({ id: novoId(), texto: txt(p.texto, 2000), feito: p.feito === true, atividade: txt(p.atividade, 20).replace(/\W/g, '') })).filter((p) => p.texto),
     checklist: Object.fromEntries(Object.entries(s.checklist || {}).filter(([, v]) => v === true)), driveId: /^[\w-]{10,80}$/.test(s.driveId || '') ? s.driveId : '',
   };
 }
@@ -60,10 +60,25 @@ export { CHAVE };
 export const aulasAutomaticas = (s) => s.turmas.length > 0 && !pitAprovado(s);
 export function recalcularAulas(s) {
   if (!aulasAutomaticas(s)) return;
-  let a = s.atividades.find((i) => i.tipo === 'aulas');
+  let a = s.atividades.find((i) => i.tipo === 'aulas' && !i.extra);
   if (!a) { a = atividade({ tipo: 'aulas' }); s.atividades.unshift(a); }
   a.horas = horasTurmas(s);
 }
+
+// Trocar a situação refaz a sugestão de horas. Completo resolve a pendência ligada; sair de Completo a reabre.
+export function marcarProva(s, a, prova) {
+  const antes = a.prova; a.prova = prova; a.comprovadas = null;
+  if (prova === 'ok' || antes === 'ok') s.pendencias.filter((p) => p.atividade === a.id).forEach((p) => { p.feito = prova === 'ok'; });
+}
+// Com o PIT aprovado, o item entra só com horas executadas e não mexe no total planejado.
+export function adicionarSemProva(s, { tipo, eixo, inciso, titulo, horas, falta }) {
+  const extra = pitAprovado(s); const n = arred(horas);
+  const a = atividade({ tipo, eixo, inciso: tipo === 'outra' ? inciso : null, titulo, extra, horas: n, executado: extra ? n : null });
+  s.atividades.push(a); s.pendencias.push({ id: novoId(), texto: `${a.titulo}: ${falta}`, feito: false, atividade: a.id });
+  return a;
+}
+// PIT reaberto: o item de fora passa a fazer parte do plano.
+export function incluirNoPlano(a) { a.extra = false; a.fora = false; a.horas = a.executado; }
 
 // Decide o que fazer ao ligar uma pasta. base = revisão que os dois lados tinham na última vez.
 export function decidirSincronia({ aqui, pasta, base }) {

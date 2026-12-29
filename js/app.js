@@ -1,6 +1,6 @@
-import { EIXOS, PERFIS, REGIMES, CALCULOS, perfisDo, CATALOGO, porId, CHECKLIST, DUVIDAS, PASTA_AFASTAMENTO } from './regras.js';
-import { fmt, entra, numero, semanal, totais, auditar, auditarRad, auditarProvas, pitAprovado, memoria, horasTurmas, preparacaoIdeal, itensDoEixo, incisosDo, obsSugerida, obsRad, nomeTurma, proximoId, prazos, buscar, ID_SEMESTRE, normaDe, arred } from './calculo.js';
-import { estado, cfg, salvarCfg, carregar, guardar, marcarMudanca, normalizar, semestre, atividade, formacao, NIVEIS, turma, vazio, novoId, recalcularAulas, aulasAutomaticas, decidirSincronia, apagarDaqui, ESTADOS, CHAVE } from './estado.js';
+import { EIXOS, PERFIS, REGIMES, CALCULOS, perfisDo, CATALOGO, porId, CHECKLIST, DUVIDAS, PASTA_AFASTAMENTO, FORA_DO_PIT } from './regras.js';
+import { fmt, entra, numero, semanal, totais, auditar, auditarRad, auditarProvas, pitAprovado, memoria, horasTurmas, preparacaoIdeal, itensDoEixo, incisosDo, obsSugerida, obsRad, nomeTurma, proximoId, prazos, buscar, ID_SEMESTRE, normaDe, arred, soPlano, comprovadasDe, saldo, rotulosSaldo, escolhasDoEixo, FILTROS_SALDO } from './calculo.js';
+import { estado, cfg, salvarCfg, carregar, guardar, marcarMudanca, normalizar, semestre, atividade, formacao, NIVEIS, turma, vazio, novoId, recalcularAulas, aulasAutomaticas, marcarProva, adicionarSemProva, incluirNoPlano, decidirSincronia, apagarDaqui, ESTADOS, CHAVE } from './estado.js';
 import { criarDrive, criarLocal, temPastaLocal, pastaGuardada, pastasDe } from './pastas.js';
 import { ladrilhos, motivo } from './ladrilhos.js';
 import { minutas } from './minutas.js';
@@ -12,7 +12,7 @@ const esc = (v) => (v == null || v === false ? '' : v instanceof Cru ? v.t : Arr
 const html = (p, ...v) => new Cru(p.reduce((s, t, i) => s + t + (i < v.length ? esc(v[i]) : ''), ''));
 const $ = (q, r = document) => r.querySelector(q);
 
-const ui = { arquivos: {}, extras: [], sinc: '', salvando: false, animou: new Set(), simPerfil: 'geral', simAulas: 14, busca: '', eixo: '', folha: 'pit' };
+const ui = { arquivos: {}, extras: [], sinc: '', salvando: false, animou: new Set(), simPerfil: 'geral', simAulas: 14, busca: '', eixo: '', folha: 'pit', filtroSaldo: 'todos' };
 const pastas = { drive: null, local: null };
 const ligadas = () => [pastas.drive, pastas.local].filter((p) => p?.ativo);
 const sem = (id) => estado.d?.semestres.find((s) => s.id === id);
@@ -223,7 +223,7 @@ ${Object.keys(EIXOS).map((x) => eixoPit(s, x, d, t))}
 ${lateral(s, auditar(s, regime()), 'Conferência do PIT')}</div>`;
 }
 function eixoPit(s, x, d, t) {
-  const itens = itensDoEixo(s, x); const usa = (i) => i.ativs.length || (i.tipo === 'aulas' && s.turmas.length); const usados = itens.filter(usa); const livres = itens.filter((i) => !usa(i));
+  const itens = itensDoEixo(d ? soPlano(s) : s, x); const usa = (i) => i.ativs.length || (i.tipo === 'aulas' && s.turmas.length); const usados = itens.filter(usa); const livres = itens.filter((i) => !usa(i));
   return html`<div class="eixo ${x}">${cabecaEixo(x, `${fmt(t.porEixo[x])} horas/relógio`)}
 ${usados.map((i) => html`<div class="item">${nomeItem(i)}<p class="item-horas">${fmt(i.horas)}h</p>${i.tipo === 'aulas' ? turmasPit(s, d) : ''}${i.ativs.map((a) => linhaPit(s, a, d))}</div>`)}${usados.length ? '' : html`<p class="vazio">Nenhuma atividade lançada.</p>`}
 ${livres.length && !d ? html`<details class="livres" id="livres-${x}"><summary>${plural(livres.length, 'item sem horas', 'itens sem horas')}</summary><ul>${livres.map((i) => html`<li>${nomeItem(i)}<button type="button" class="link" data-acao="nova-atividade" data-tipo="${i.tipo || 'outra'}" data-eixo="${x}" data-inciso="${i.inciso || ''}" aria-label="Lançar horas em ${i.ref}">Lançar</button></li>`)}</ul></details>` : ''}${campoObs(s, 'pit', x, d)}</div>`;
@@ -236,15 +236,17 @@ function tabelaGrupos(atual, { campo, d = '' } = {}) {
   return html`<div class="rolar" tabindex="0" role="region" aria-label="Carga horária docente semanal"><table class="tabela grupos${campo ? ' escolher' : ''}"><caption>Carga horária docente semanal (Res. 779/2022, Anexo, p. 17 e 18)</caption><thead><tr>${campo ? html`<th><span class="so-leitor">Escolher</span></th>` : ''}<th>Grupo</th><th class="n">Aulas</th><th class="n">Preparação</th><th class="n">Reuniões</th><th class="n">Demais</th><th class="n">Total</th></tr></thead>
 <tbody>${lista.map(([k, f]) => { const gestao = k === 'cd12'; return html`<tr class="${campo && k === atual ? 'escolhido' : ''}">${campo ? html`<td><input type="radio" id="g-${k}" name="grupo" value="${k}" data-campo="${campo}" ${k === atual ? cru('checked') : ''} ${d}></td>` : ''}<td><label for="${campo ? `g-${k}` : ''}">${f.nome}</label><small>${f.quando}</small></td>${gestao ? html`<td class="n" colspan="4">até 40h de gestão</td>` : html`<td class="n">${faixa(f.aulas)}</td><td class="n">${faixa(f.preparacao)}</td><td class="n">${f.reunioes == null ? 'na preparação' : `até ${f.reunioes}h`}</td><td class="n">${f.restante[1] ? faixa(f.restante) : ''}</td>`}<td class="n">${f.regime}h</td></tr>`; })}</tbody></table></div>`;
 }
+// O item incluído depois da aprovação só tem horas executadas.
+const horasTela = (a) => (a.extra ? a.executado : a.horas);
 function linhaPit(s, a, d) {
-  const c = porId[a.tipo]; const auto = a.tipo === 'aulas' && aulasAutomaticas(s);
-  return html`<div class="ativ${entra(a) ? '' : ' fora'}" id="a-${a.id}"><input type="checkbox" id="f-${a.id}" data-campo="ativ:${a.id}:usar" aria-label="Incluir no plano: ${a.titulo}" ${a.fora ? '' : cru('checked')} ${d}><div class="ativ-nome"><b>${a.titulo}</b>${a.remunerada ? html`<span class="marca-texto">paga, não soma</span>` : ''}${a.fora ? html`<span class="marca-texto">fora do plano</span>` : a.certeza === 'confirmar' ? html`<span class="marca-texto">a confirmar</span>` : ''}<small>${[c && c.nome !== a.titulo ? c.nome : '', c?.max != null && s.norma === '779' ? `Limite: ${fmt(c.max)}h` : '', /^até \d+h$/.test(a.base) ? '' : frase(a.base)].filter(Boolean).join('. ')}</small></div>
-<label class="horas"><span class="so-leitor">Horas por semana de ${a.titulo}</span><input id="h-${a.id}" inputmode="decimal" data-campo="ativ:${a.id}:horas" value="${a.horas == null ? '' : fmt(a.horas)}" placeholder="?" ${auto ? cru('readonly title="Calculado pelas turmas"') : ''} ${d}><span aria-hidden="true">h</span></label>${d ? '' : html`<button type="button" class="link" data-acao="editar-atividade" data-id="${a.id}" aria-label="Editar ${a.titulo}">Editar</button>`}</div>`;
+  const c = porId[a.tipo]; const auto = a.tipo === 'aulas' && !a.extra && aulasAutomaticas(s);
+  return html`<div class="ativ${entra(a) && !a.extra ? '' : ' fora'}" id="a-${a.id}"><input type="checkbox" id="f-${a.id}" data-campo="ativ:${a.id}:usar" aria-label="Incluir no plano: ${a.titulo}" ${a.fora || a.extra ? '' : cru('checked')} ${d}><div class="ativ-nome"><b>${a.titulo}</b>${a.remunerada ? html`<span class="marca-texto">paga, não soma</span>` : ''}${a.extra ? html`<span class="marca-texto">incluída depois da aprovação, não soma</span>` : a.fora ? html`<span class="marca-texto">fora do plano</span>` : a.certeza === 'confirmar' ? html`<span class="marca-texto">a confirmar</span>` : ''}<small>${[c && c.nome !== a.titulo ? c.nome : '', c?.max != null && s.norma === '779' ? `Limite: ${fmt(c.max)}h` : '', /^até \d+h$/.test(a.base) ? '' : frase(a.base)].filter(Boolean).join('. ')}</small></div>
+<label class="horas"><span class="so-leitor">Horas por semana de ${a.titulo}</span><input id="h-${a.id}" inputmode="decimal" data-campo="ativ:${a.id}:horas" value="${horasTela(a) == null ? '' : fmt(horasTela(a))}" placeholder="?" ${auto ? cru('readonly title="Calculado pelas turmas"') : a.extra ? cru('readonly title="Marque a atividade para incluir no plano"') : ''} ${d}><span aria-hidden="true">h</span></label>${d ? '' : html`<button type="button" class="link" data-acao="editar-atividade" data-id="${a.id}" aria-label="Editar ${a.titulo}">Editar</button>`}</div>`;
 }
 
 function abaCalculo(s) {
   if (s.situacao === 'afastamento') return html`<section class="bloco"><p>No afastamento por todo o semestre não há horas a calcular.</p></section>`;
-  const vale = s.turmas.filter((x) => x.conta); const l = memoria(s, regime()); const ativs = s.atividades.filter((a) => entra(a) && !['aulas', 'preparacao', 'reunioes'].includes(a.tipo));
+  const vale = s.turmas.filter((x) => x.conta); const l = memoria(s, regime()); const ativs = s.atividades.filter((a) => entra(a) && !a.extra && !['aulas', 'preparacao', 'reunioes'].includes(a.tipo));
   const marca = (ok) => (ok == null ? '' : ok ? html`<span class="tudo-certo">dentro</span>` : html`<span class="fora-limite">conferir</span>`);
   return html`<section class="bloco"><h2>Memória de cálculo</h2><p>${REGIMES[estado.d.docente.tipoRegime].nome}${s.norma === '779' ? `, grupo ${PERFIS[s.perfil].nome}` : ', Res. 194/2018 (sem conferência de limites)'}. O SIGAA considera 20 semanas por semestre.</p>
 <div class="rolar" tabindex="0" role="region" aria-label="Memória de cálculo"><table class="tabela contas"><thead><tr><th>Item</th><th>Conta</th><th class="n">No PIT</th><th class="n">Limite</th><th>Situação</th></tr></thead><tbody>${l.map((x) => html`<tr><td><b>${x.nome}</b>${x.ref ? html`<small>${x.ref}</small>` : ''}</td><td>${x.conta}</td><td class="n"><b>${fmt(x.valor)}h</b></td><td class="n">${x.limite}</td><td>${marca(x.ok)}</td></tr>`)}</tbody></table></div></section>
@@ -268,7 +270,7 @@ function abaRad(s) {
   if (!pitAprovado(s)) return html`<section class="bloco"><h2>O RAD depende do PIT aprovado</h2><p>O RAD compara o que foi executado com o PIT aprovado. Situação do PIT ${s.id}: ${SITUACAO[s.pit].toLowerCase()}. Quando a coordenação aprovar no SIGAA, registre aqui: o plano fica travado e o RAD é aberto com as mesmas atividades e horas.</p><p class="fonte">IN 01/2022, art. 6º, §1º, p. 4</p>
 <div class="acoes"><button type="button" class="botao" data-acao="aprovar-pit">Registrar aprovação do PIT</button><a class="botao leve" href="#/s/${s.id}/pit">Voltar ao PIT</a><a class="botao leve" href="#/s/${s.id}/comprovantes">Juntar comprovantes</a></div></section>`;
   if (s.situacao === 'afastamento') return html`${secaoSituacao(s, 'rad')}${blocoAfastamento(s, true)}`;
-  const t = totais(s); const l = s.atividades.filter(entra); const vazias = l.filter((a) => a.executado == null && a.horas != null && a.prova === 'ok').length; const completo = l.every((a) => a.executado != null || a.horas == null);
+  const t = totais(s); const l = s.atividades.filter(entra); const vazias = l.filter((a) => a.executado == null && a.horas != null && a.prova === 'ok').length; const completo = l.every((a) => a.executado != null || (a.horas == null && !a.extra));
   return html`<div class="duas"><div class="principal">${secaoSituacao(s, 'rad')}<section class="bloco"><div class="barra"><h2>Atividades executadas</h2>${vazias ? html`<button type="button" class="botao leve" data-acao="executado-igual">Repetir as horas do PIT onde o comprovante está completo</button>` : ''}</div>
 <div class="rad-linha rad-cabeca" aria-hidden="true"><span>Atividades definidas</span><span>Planejadas</span><span>Executadas</span><span>Diferença</span><span>Comprovante</span></div>
 ${Object.keys(EIXOS).map((x) => { const itens = itensDoEixo(s, x).map((i) => ({ ...i, ativs: i.ativs.filter(entra) })).filter((i) => i.ativs.length); return itens.length ? html`<div class="eixo ${x}">${cabecaEixo(x, `${fmt(itens.reduce((n, i) => n + i.executado, 0))} de ${fmt(t.porEixo[x])} horas/relógio`)}${itens.map((i) => html`<div class="item">${nomeItem(i)}${i.ativs.map((a) => linhaRad(s, a))}</div>`)}${campoObs(s, 'rad', x)}</div>` : ''; })}
@@ -278,19 +280,24 @@ ${Object.keys(EIXOS).map((x) => { const itens = itensDoEixo(s, x).map((i) => ({ 
 const sinal = (n) => `${arred(n) > 0 ? '+' : ''}${fmt(n).replace('-', '−')}h`;
 const PROVAS = [['falta', 'Falta'], ['parcial', 'Incompleto'], ['ok', 'Completo']];
 const nomeProva = Object.fromEntries(PROVAS);
+const marcaFora = html` <span class="marca-texto">fora do PIT aprovado</span>`;
 function linhaRad(s, a) {
-  const dif = a.executado == null || a.horas == null ? null : arred(a.executado - a.horas);
-  return html`<article class="rad-linha" id="a-${a.id}"><b>${a.titulo}</b><span data-r="Planejadas">${h(a.horas)}</span>
+  const dif = a.executado == null || (a.horas == null && !a.extra) ? null : arred(a.executado - (a.horas ?? 0));
+  return html`<article class="rad-linha" id="a-${a.id}"><b>${a.titulo}${a.extra ? marcaFora : ''}</b><span data-r="Planejadas">${a.extra ? '0h' : h(a.horas)}</span>
 <label class="horas" data-r="Executadas"><span class="so-leitor">Horas executadas por semana em ${a.titulo}</span><input id="e-${a.id}" inputmode="decimal" data-campo="ativ:${a.id}:executado" value="${a.executado == null ? '' : fmt(a.executado)}"><span aria-hidden="true">h</span></label>
 <span data-r="Diferença" class="${dif ? 'fora-limite' : ''}">${dif == null ? '' : sinal(dif)}</span><span data-r="Comprovante"><a href="#/s/${s.id}/comprovantes" class="prova-${a.prova}">${nomeProva[a.prova]}</a></span>
 ${dif < 0 || a.justificativa ? html`<label class="inteira">Justificativa<textarea id="j-${a.id}" rows="2" data-campo="ativ:${a.id}:justificativa">${a.justificativa}</textarea></label>` : ''}</article>`;
 }
+function campoComprovadas(a) {
+  const v = comprovadasDe(a); const falta = a.prova === 'falta';
+  return html`<span class="horas comprovadas"><input id="c-${a.id}" inputmode="decimal" data-campo="ativ:${a.id}:comprovadas" aria-label="Horas comprovadas por semana em ${a.titulo}" value="${v == null ? '' : fmt(v)}" placeholder="?" ${falta ? cru('readonly title="Sem comprovante, vale 0. Mude a situação do comprovante para informar as horas."') : ''}><span aria-hidden="true">h</span></span>`;
+}
 function linhaProva(s, a) {
   const c = porId[a.tipo];
-  return html`<article class="rad" id="a-${a.id}"><div class="rad-topo"><h3>${a.titulo}</h3><p>${h(a.horas)}</p></div>
+  return html`<article class="rad" id="a-${a.id}"><div class="rad-topo"><h3>${a.titulo}${a.extra ? marcaFora : ''}</h3><p>${h(horasTela(a))}</p></div>
 ${c ? html`<p class="exige"><b>Exigido:</b> ${c.provas.join('. ')}. <span class="fonte">${s.norma === '779' ? c.ref : 'Referência da norma atual; este semestre segue a de 2018.'}</span></p>` : ''}
 ${a.arquivos.length ? chips(s, a.arquivos, a.id) : ''}
-<div class="rad-campos"><fieldset class="provas"><legend>Situação</legend>${PROVAS.map(([v, n]) => html`<label><input type="radio" id="p-${a.id}-${v}" name="p-${a.id}" value="${v}" data-campo="ativ:${a.id}:prova" ${a.prova === v ? cru('checked') : ''}><span>${n}</span></label>`)}</fieldset><button type="button" class="botao leve" data-acao="vincular" data-id="${a.id}">Vincular ou enviar arquivo</button></div>
+<div class="rad-campos"><fieldset class="provas"><legend>Situação</legend>${PROVAS.map(([v, n]) => html`<label><input type="radio" id="p-${a.id}-${v}" name="p-${a.id}" value="${v}" data-campo="ativ:${a.id}:prova" ${a.prova === v ? cru('checked') : ''}><span>${n}</span></label>`)}</fieldset><div><label for="c-${a.id}">Horas comprovadas por semana</label>${campoComprovadas(a)}</div><button type="button" class="botao leve" data-acao="vincular" data-id="${a.id}">Vincular ou enviar arquivo</button></div>
 <label>Observação<textarea id="n-${a.id}" rows="1" data-campo="ativ:${a.id}:provaNota">${a.provaNota}</textarea></label></article>`;
 }
 
@@ -304,10 +311,28 @@ ${ligadas().length ? '' : html`<div class="faixa-aviso"><p>Sem pasta conectada, 
 ${soPc.length || soDrive.length ? html`<div class="faixa-aviso"><p>As pastas estão diferentes: ${plural(soPc.length, 'arquivo só no computador', 'arquivos só no computador')} e ${soDrive.length} só no Drive.</p><button type="button" class="botao leve" data-acao="igualar">Copiar o que falta</button></div>` : ''}
 ${pastasDe(s.situacao).concat(PASTA_AFASTAMENTO).filter((p, i, l) => l.indexOf(p) === i).map((p) => { const l = mostrar.filter((f) => f.caminho.startsWith(`${p}/`)); return l.length || p !== PASTA_AFASTAMENTO ? html`<h3>${p}</h3>${l.length ? html`<ul class="arquivos">${l.map((f) => html`<li><button type="button" class="chip" data-acao="abrir-arquivo" data-caminho="${f.caminho}">${nomeArq(f.caminho)}</button><span class="${usos.has(f.caminho) ? '' : 'solto'}">${usos.get(f.caminho)?.join('; ') || 'sem atividade'}</span></li>`)}</ul>` : html`<p class="vazio">Pasta vazia.</p>`}` : ''; })}</section>`;
 }
+const avisoFora = (s) => html`<p>${FORA_DO_PIT[s.norma].texto}${FORA_DO_PIT[s.norma].ref ? html` <span class="fonte">${FORA_DO_PIT[s.norma].ref}</span>` : ''}</p>`;
+function quadroSaldo(s) {
+  if (s.situacao === 'afastamento') return html`<section class="bloco"><h2>Saldo de horas por item</h2><p>No afastamento por todo o semestre não há horas a comprovar, só a portaria.</p></section>`;
+  const q = saldo(s, regime()); const linhas = q.eixos.flatMap((e) => e.itens.flatMap((i) => i.linhas)); const passa = FILTROS_SALDO[ui.filtroSaldo][1]; const visiveis = linhas.filter(passa).length;
+  const rotulos = (l) => html`<ul class="saldos">${rotulosSaldo(l).map((r) => html`<li class="${r.tipo}">${r.texto}</li>`)}</ul>`;
+  const somas = (x) => html`<td class="n">${fmt(x.planejadas)}h</td><td class="n">${x.executadas == null ? '–' : `${fmt(x.executadas)}h`}</td><td class="n">${fmt(x.comprovadas)}h</td><td>${rotulos(x)}</td>`;
+  const linha = (l) => html`<tr id="a-${l.a.id}"><td><b>${l.a.titulo}</b><small>Comprovante: <a href="#/s/${s.id}/comprovantes" class="prova-${l.a.prova}">${nomeProva[l.a.prova]}</a></small>${l.a.extra ? html`<button type="button" class="link" data-acao="editar-atividade" data-id="${l.a.id}" aria-label="Editar ${l.a.titulo}">Editar</button>` : ''}</td>
+<td class="n">${l.a.extra ? '0h' : h(l.a.horas)}</td><td class="n">${l.executadas == null ? '–' : `${fmt(l.executadas)}h`}</td><td class="n">${campoComprovadas(l.a)}</td><td>${rotulos(l)}</td><td class="n">${l.limite == null ? '' : `até ${fmt(l.limite)}h${l.a.tipo === 'tcc' ? ' por turma' : ''}`}</td></tr>`;
+  return html`<section class="bloco"><div class="barra"><h2>Saldo de horas por item</h2><button type="button" class="botao" data-acao="novo-sem-prova">Adicionar item sem comprovação</button></div>
+<p>Horas por semana. ${pitAprovado(s) ? 'As horas executadas são informadas na aba RAD.' : 'O PIT ainda não foi aprovado: a comparação usa as horas planejadas até agora.'}${s.norma === '779' ? '' : ' Este semestre segue a Res. 194/2018, então os limites da Res. 779/2022 não são aplicados.'}</p>
+${linhas.some((l) => l.a.extra) ? html`<div class="faixa-aviso">${avisoFora(s)}</div>` : ''}
+${linhas.length ? html`<div class="escolha filtros" role="group" aria-label="Filtrar atividades">${Object.entries(FILTROS_SALDO).map(([k, [n, f]]) => html`<button type="button" id="fs-${k}" data-acao="filtro-saldo" data-valor="${k}" aria-pressed="${k === ui.filtroSaldo}">${n} (${linhas.filter(f).length})</button>`)}</div>
+${ui.filtroSaldo === 'todos' ? '' : html`<p class="nota" role="status">${plural(visiveis, 'atividade', 'atividades')} neste filtro. As somas continuam com todas as atividades.</p>`}
+<div class="rolar" tabindex="0" role="region" aria-label="Saldo de horas por item"><table class="tabela saldo"><thead><tr><th>Item e atividade</th><th class="n">Planejadas</th><th class="n">Executadas</th><th class="n">Comprovadas</th><th>Saldo</th><th class="n">Limite</th></tr></thead>
+${q.eixos.map((e) => { const itens = e.itens.map((i) => ({ ...i, linhas: i.linhas.filter(passa) })).filter((i) => i.linhas.length); return itens.length ? html`<tbody class="${e.eixo}"><tr class="saldo-eixo"><td><span>${cru(motivo(e.eixo))}${EIXOS[e.eixo].nome}</span></td>${somas(e.soma)}<td></td></tr>${itens.map((i) => html`<tr class="saldo-item"><td>${nomeItem(i)}</td>${somas(i.soma)}<td></td></tr>${i.linhas.map(linha)}`)}</tbody>` : ''; })}
+<tbody><tr class="saldo-total"><td>Total do regime de ${regime()}h</td>${somas(q.total)}<td class="n">${regime()}h</td></tr></tbody></table></div>
+<details id="conta-saldo"><summary>Como o saldo é calculado</summary><ul class="contas-saldo"><li><b>Falta de comprovação:</b> horas executadas − comprovadas. Sem horas executadas, usa as planejadas.</li><li><b>Falta de execução:</b> horas planejadas − executadas.</li><li><b>Excesso sobre o PIT:</b> o maior valor entre executadas e comprovadas − planejadas.</li><li><b>Excesso sobre o limite:</b> o maior valor entre planejadas, executadas e comprovadas − limite da norma. Aulas e preparação usam o máximo do grupo. Em TCC o limite é por turma, então confira à parte.</li><li><b>Somas:</b> faltas e excessos são somados separadamente. A sobra de uma atividade não cobre a falta de outra.</li></ul></details>` : html`<p class="vazio">Nenhuma atividade neste semestre.</p>`}</section>`;
+}
 function abaPendencias(s) {
   const abertas = s.pendencias.filter((p) => !p.feito); const feitas = s.pendencias.filter((p) => p.feito);
-  const item = (p) => html`<li><label class="caixa"><input type="checkbox" id="pd-${p.id}" data-campo="pend:${p.id}" ${p.feito ? cru('checked') : ''}><span>${p.texto}</span></label><button type="button" class="so-icone" data-acao="tirar-pendencia" data-id="${p.id}" aria-label="Remover pendência">✕</button></li>`;
-  return html`<div class="duas iguais"><section class="bloco"><h2>Pendências</h2><form class="nova-linha" data-envio="pendencia"><label class="so-leitor" for="nova-pend">Nova pendência</label><input id="nova-pend" name="texto" required maxlength="2000" placeholder="Ex.: pedir declaração do NDE com as horas"><button class="botao">Adicionar</button></form>
+  const item = (p) => html`<li><label class="caixa"><input type="checkbox" id="pd-${p.id}" data-campo="pend:${p.id}" ${p.feito ? cru('checked') : ''}><span>${p.texto}${s.atividades.some((a) => a.id === p.atividade) ? html`<small>Ligada ao quadro. É resolvida quando o comprovante fica completo.</small>` : ''}</span></label><button type="button" class="so-icone" data-acao="tirar-pendencia" data-id="${p.id}" aria-label="Remover pendência">✕</button></li>`;
+  return html`${quadroSaldo(s)}<div class="duas iguais"><section class="bloco"><h2>Pendências</h2><form class="nova-linha" data-envio="pendencia"><label class="so-leitor" for="nova-pend">Nova pendência</label><input id="nova-pend" name="texto" required maxlength="2000" placeholder="Ex.: pedir declaração do NDE com as horas"><button class="botao">Adicionar</button></form>
 <ul class="tarefas">${abertas.map(item)}</ul>${abertas.length ? '' : html`<p class="tudo-certo">Nenhuma pendência aberta.</p>`}${feitas.length ? html`<details id="feitas"><summary>${plural(feitas.length, 'resolvida', 'resolvidas')}</summary><ul class="tarefas">${feitas.map(item)}</ul></details>` : ''}</section>
 <section class="bloco"><h2>Lista de conferência</h2>${Object.entries(CHECKLIST).map(([g, l]) => html`<h3>${g}</h3><ul class="tarefas">${l.map(([k, t]) => html`<li><label class="caixa"><input type="checkbox" id="ck-${k}" data-campo="check:${k}" ${s.checklist[k] ? cru('checked') : ''}><span>${t}</span></label></li>`)}</ul>`)}</section></div>`;
 }
@@ -319,8 +344,8 @@ function abaFolha(s) {
 <h2>${rad ? 'Relatório de Atividades Desenvolvidas' : 'Plano Individual de Trabalho'} ${s.id.replace('.', ' / ')}</h2>
 <h3>Dados do docente</h3><dl class="dados">${[['Docente', [d.siape, d.nome].filter(Boolean).join(' - ')], ['Categoria funcional', 'Docente'], ['Regime de trabalho', REGIMES[d.tipoRegime].nome], ['Cargo', d.cargo], ['Campus', d.campus], ['Situação funcional', s.situacao === 'afastamento' ? 'Afastamento' : s.norma === '779' ? `${PERFIS[s.perfil].nome}, Res. 779/2022` : 'Res. 194/2018'], [`Situação do ${doc.toUpperCase()}`, SITUACAO[s[doc]]], ['Observação', parecer]].filter(([, v]) => v).map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
 ${s.situacao === 'afastamento' ? html`<h3>Afastamento</h3><p>${s.textoAfastamento || s.portaria}</p>` : html`${d.formacoes.length ? html`<h3>Formações acadêmicas</h3><p>Houve mudança de formação? ${s.mudancaFormacao ? 'Sim' : 'Não'}</p><table class="tabela"><thead><tr><th>Nível</th><th>Subtipo</th><th>Nome do curso</th></tr></thead><tbody>${d.formacoes.map((f) => html`<tr><td>${f.nivel}</td><td>${f.subtipo}</td><td>${f.curso}</td></tr>`)}</tbody></table>` : ''}
-${Object.entries(EIXOS).map(([x, e]) => { const itens = itensDoEixo(s, x).map((i) => ({ ...i, ativs: i.ativs.filter(entra) })).filter((i) => i.ativs.length); const obs = rad ? obsRad(s, x) : s.obs[`pit-${x}`]; const vale = s.turmas.filter((y) => y.conta);
-    return itens.length ? html`<h3>${e.nome}: ${fmt(rad ? itens.reduce((n, i) => n + i.executado, 0) : t.porEixo[x])} horas/relógio</h3><table class="tabela"><thead><tr><th>Atividades definidas</th><th class="n">${rad ? 'H/R planejadas' : 'Horas/relógio'}</th>${rad ? html`<th class="n">H/R executadas</th><th>Comprovantes</th>` : ''}</tr></thead><tbody>${itens.map((i) => html`<tr><td>${i.ref ? `${i.ref}. ` : ''}${i.texto}${i.tipo === 'aulas' ? vale.map((y) => html`<small>${nomeTurma(s, y)}</small>`) : ['preparacao', 'reunioes'].includes(i.tipo) ? '' : i.ativs.map((a) => html`<small>${a.titulo}${i.ativs.length > 1 && a.horas ? ` (${h(a.horas)})` : ''}</small>`)}</td><td class="n">${fmt(i.horas)}</td>${rad ? html`<td class="n">${i.ativs.every((a) => a.executado == null) ? '' : fmt(i.executado)}</td><td>${i.ativs.map(resumoArqs).filter(Boolean).join('; ') || i.ativs.map((a) => a.provaNota).filter(Boolean).join('; ') || 'falta'}</td>` : ''}</tr>`)}</tbody></table>${obs ? html`<p class="obs-folha"><b>Observações:</b> ${obs}</p>` : ''}` : ''; })}
+${Object.entries(EIXOS).map(([x, e]) => { const itens = itensDoEixo(rad ? s : soPlano(s), x).map((i) => ({ ...i, ativs: i.ativs.filter(entra) })).filter((i) => i.ativs.length); const obs = rad ? obsRad(s, x) : s.obs[`pit-${x}`]; const vale = s.turmas.filter((y) => y.conta);
+    return itens.length ? html`<h3>${e.nome}: ${fmt(rad ? itens.reduce((n, i) => n + i.executado, 0) : t.porEixo[x])} horas/relógio</h3><table class="tabela"><thead><tr><th>Atividades definidas</th><th class="n">${rad ? 'H/R planejadas' : 'Horas/relógio'}</th>${rad ? html`<th class="n">H/R executadas</th><th>Comprovantes</th>` : ''}</tr></thead><tbody>${itens.map((i) => html`<tr><td>${i.ref ? `${i.ref}. ` : ''}${i.texto}${i.tipo === 'aulas' ? vale.map((y) => html`<small>${nomeTurma(s, y)}</small>`) : ['preparacao', 'reunioes'].includes(i.tipo) ? '' : i.ativs.map((a) => html`<small>${a.titulo}${a.extra ? ` (${h(a.executado)}, fora do PIT aprovado)` : i.ativs.length > 1 && a.horas ? ` (${h(a.horas)})` : ''}</small>`)}</td><td class="n">${fmt(i.horas)}</td>${rad ? html`<td class="n">${i.ativs.every((a) => a.executado == null) ? '' : fmt(i.executado)}</td><td>${i.ativs.map(resumoArqs).filter(Boolean).join('; ') || i.ativs.map((a) => a.provaNota).filter(Boolean).join('; ') || 'falta'}</td>` : ''}</tr>`)}</tbody></table>${obs ? html`<p class="obs-folha"><b>Observações:</b> ${obs}</p>` : ''}` : ''; })}
 <p class="total"><b>Total planejado: ${fmt(t.planejado)} horas/relógio</b>${rad ? html`<br><b>Total executado: ${fmt(t.executado)} horas/relógio</b>` : ''}</p>`}<p class="sem-impressao nota">Folha na mesma ordem do formulário do SIGAA, para conferir enquanto digita. A plataforma não envia nada.</p></section>`;
 }
 
@@ -407,7 +432,7 @@ function editarCampo(el) {
   if (grupo === 'turma') { s.turmas.find((t) => t.id === k[0])[k[1]] = v; recalcularAulas(s); }
   if (grupo === 'ativ') {
     const a = s.atividades.find((i) => i.id === k[0]);
-    if (k[1] === 'horas' || k[1] === 'executado') { const n = numero(v); if (v.trim() && n == null) { avisar('Digite só números, como 2,5.', { erro: true }); return agendar(); } a[k[1]] = n == null ? null : arred(n); } else if (k[1] === 'usar') a.fora = !v; else a[k[1]] = v;
+    if (['horas', 'executado', 'comprovadas'].includes(k[1])) { const n = numero(v); if (v.trim() && n == null) { avisar('Digite só números, como 2,5.', { erro: true }); return agendar(); } a[k[1]] = n == null ? null : arred(n); } else if (k[1] === 'usar') { if (a.extra) incluirNoPlano(a); else a.fora = !v; } else if (k[1] === 'prova') marcarProva(s, a, v); else a[k[1]] = v;
   }
   mudou();
 }
@@ -425,7 +450,7 @@ function dialogoAtividade(a, pre) {
 <div class="largo" id="fa-regra"></div><label class="largo" id="fa-eixo-campo">Eixo no SIGAA<select name="eixo" id="fa-eixo">${opcoes(Object.entries(EIXOS).map(([k, e]) => [k, e.nome]), x.eixo)}</select></label>
 <label class="largo" id="fa-inciso-campo">Item no formulário<select name="inciso" id="fa-inciso"></select></label>
 <label class="largo">Nome da atividade<input name="titulo" value="${nova ? '' : x.titulo}" maxlength="300" placeholder="Ex.: Comissão organizadora do evento"></label>
-<label>Horas por semana<input name="horas" id="fa-horas" inputmode="decimal" value="${x.horas == null ? '' : fmt(x.horas)}"></label>
+<label>Horas por semana<input name="horas" id="fa-horas" inputmode="decimal" value="${horasTela(x) == null ? '' : fmt(horasTela(x))}"></label>
 <label>Ou horas no semestre<input id="fa-total" inputmode="decimal" placeholder="÷ 20"></label>
 <label>Situação<select name="certeza">${opcoes([['proposta', 'Certa'], ['confirmar', 'Falta confirmar']], x.certeza)}</select></label>
 <label class="caixa"><input type="checkbox" name="remunerada" ${x.remunerada ? cru('checked') : ''}><span>Tem bolsa ou pagamento (não entra na soma)</span></label>
@@ -435,6 +460,17 @@ function dialogoAtividade(a, pre) {
   const incisos = (v) => { $('#fa-inciso').innerHTML = esc(html`${opcoes([['', 'Nenhum'], ...incisosDo(s.norma, $('#fa-eixo').value).map(([n, t]) => [n, t.length > 90 ? `${t.slice(0, 88)}...` : t])], v || '')}`); }; $('#fa-eixo').onchange = () => incisos(); incisos(x.inciso);
   tipo.onchange = () => regra(true); regra(nova && !pre);
   $('#fa-total').oninput = (ev) => { const n = numero(ev.target.value); if (n != null) $('#fa-horas').value = fmt(semanal(n)); };
+}
+function dialogoSemProva() {
+  const s = rota().s; const ok = pitAprovado(s);
+  abrirDialogo('Adicionar item sem comprovação', html`<form data-envio="sem-prova">${ok ? html`<div class="faixa-aviso"><p>O PIT já foi aprovado. O item entra como "fora do PIT aprovado" e não altera o total planejado.</p>${avisoFora(s)}</div>` : html`<p>O PIT ainda está aberto: o item entra no plano e soma no total planejado.</p>`}
+<div class="campos"><label class="largo">Eixo<select name="eixo" id="sp-eixo">${opcoes(Object.entries(EIXOS).map(([k, e]) => [k, e.nome]), 'ensino')}</select></label><label class="largo">Inciso<select name="item" id="sp-item"></select></label>
+<label class="largo" id="sp-tipo-campo">Atividade, conforme a norma<select name="tipo" id="sp-tipo"></select></label><label>Horas por semana<input name="horas" inputmode="decimal" required></label>
+<label class="largo">O que falta conseguir<textarea name="falta" rows="2" required maxlength="1500" placeholder="Ex.: declaração da coordenação com a carga horária"></textarea></label></div><div class="acoes"><button class="botao">Adicionar</button></div></form>`);
+  const [eixo, item, tipo] = [$('#sp-eixo'), $('#sp-item'), $('#sp-tipo')]; let l = [];
+  const tipos = () => { const t = l.find((i) => i.chave === item.value).tipos; tipo.innerHTML = esc(opcoes(t.length ? t.map((k) => [k, porId[k].max == null || s.norma !== '779' ? porId[k].nome : `${porId[k].nome} (até ${fmt(porId[k].max)}h)`]) : [['outra', 'Outra']])); $('#sp-tipo-campo').hidden = t.length < 2; };
+  const itens = () => { l = escolhasDoEixo(s, eixo.value); item.innerHTML = esc(opcoes(l.map((i) => { const t = `${i.ref.split(' - ').slice(1).join(', ') || i.ref}: ${i.texto}`; return [i.chave, t.length > 90 ? `${t.slice(0, 88)}...` : t]; }))); tipos(); };
+  eixo.onchange = itens; item.onchange = tipos; itens();
 }
 function dialogoFormacao(f) {
   const x = f || formacao();
@@ -513,12 +549,13 @@ const ACOES = {
   'executado-igual'() { rota().s.atividades.filter((a) => entra(a) && a.executado == null && a.prova === 'ok').forEach((a) => { a.executado = a.horas; }); mudou(); },
   situacao(b) { const s = rota().s; s.situacao = b.dataset.valor; mudou(); },
   'nova-turma': () => dialogoTurma(), 'editar-turma': (b) => dialogoTurma(rota().s.turmas.find((t) => t.id === b.dataset.id)),
-  'tirar-turma'(b) { const s = rota().s; dlg.close(); const zerar = () => { recalcularAulas(s); if (!s.turmas.length) { const a = s.atividades.find((i) => i.tipo === 'aulas'); if (a) a.horas = 0; } }; remover(s.turmas, b.dataset.id, 'Turma', zerar); },
+  'tirar-turma'(b) { const s = rota().s; dlg.close(); const zerar = () => { recalcularAulas(s); if (!s.turmas.length) { const a = s.atividades.find((i) => i.tipo === 'aulas' && !i.extra); if (a) a.horas = 0; } }; remover(s.turmas, b.dataset.id, 'Turma', zerar); },
   'nova-atividade': (b) => dialogoAtividade(null, b.dataset.tipo && { tipo: b.dataset.tipo, eixo: b.dataset.eixo, inciso: +b.dataset.inciso }), 'sugerir-obs'(b) { const s = rota().s; s.obs[b.dataset.id] = obsSugerida(s, b.dataset.id.split('-')[1]); mudou(); },
   'nova-formacao': () => dialogoFormacao(), 'editar-formacao': (b) => dialogoFormacao(estado.d.docente.formacoes.find((f) => f.id === b.dataset.id)), 'tirar-formacao'(b) { dlg.close(); remover(estado.d.docente.formacoes, b.dataset.id, 'Formação'); }, 'editar-atividade': (b) => dialogoAtividade(rota().s.atividades.find((a) => a.id === b.dataset.id)),
-  'tirar-atividade'(b) { dlg.close(); remover(rota().s.atividades, b.dataset.id, 'Atividade'); },
-  'ajustar-preparacao'() { const s = rota().s; let a = s.atividades.find((i) => i.tipo === 'preparacao'); if (!a) { a = atividade({ tipo: 'preparacao' }); s.atividades.push(a); } a.horas = 0; const outras = totais(s).preparacao; a.horas = Math.max(0, arred(preparacaoIdeal(s) - outras)); mudou(); },
+  'tirar-atividade'(b) { dlg.close(); const s = rota().s; const id = b.dataset.id; const ligadas = s.pendencias.filter((p) => p.atividade === id); remover(s.atividades, id, 'Atividade', () => { s.pendencias = s.pendencias.filter((p) => p.atividade !== id); if (s.atividades.some((a) => a.id === id)) s.pendencias.push(...ligadas); }); },
+  'ajustar-preparacao'() { const s = rota().s; let a = s.atividades.find((i) => i.tipo === 'preparacao' && !i.extra); if (!a) { a = atividade({ tipo: 'preparacao' }); s.atividades.push(a); } a.horas = 0; const outras = totais(s).preparacao; a.horas = Math.max(0, arred(preparacaoIdeal(s) - outras)); mudou(); },
   'tirar-pendencia': (b) => remover(rota().s.pendencias, b.dataset.id, 'Pendência'),
+  'novo-sem-prova': dialogoSemProva, 'filtro-saldo'(b) { ui.filtroSaldo = b.dataset.valor; pintar(); $(`#fs-${ui.filtroSaldo}`)?.focus({ preventScroll: true }); },
   vincular: (b) => dialogoVincular(b.dataset.id),
   desvincular(b) { const l = alvo(b.dataset.id).lista; const i = l.indexOf(b.dataset.caminho); l.splice(i, 1); mudou(); avisar('Vínculo desfeito. O arquivo continua na pasta.', { desfazer: () => { l.splice(i, 0, b.dataset.caminho); mudou(); } }); },
   async 'enviar-para'(b) { const s = rota().s; const al = alvo(b.dataset.id); const fs = await escolherArquivos(); if (!fs.length) return; dlg.close(); const novos = await enviarArquivos(s, al.pasta, fs); al.lista.push(...novos); if (al.a?.prova === 'falta') al.a.prova = 'parcial'; mudou(); avisar('Arquivo enviado e vinculado. Marque "Completo" depois de conferir.'); },
@@ -534,7 +571,7 @@ const ACOES = {
   folha(b) { ui.folha = b.dataset.valor; pintar(); $(`[data-acao=folha][data-valor=${ui.folha}]`).focus(); }, imprimir: () => print(), copiar: (b) => copiar(b.dataset.texto),
   'copiar-folha'() {
     const s = rota().s; const rad = ui.folha === 'rad' && pitAprovado(s); const t = totais(s); const topo = `${rad ? 'RAD' : 'PIT'} ${s.id}`; if (s.situacao === 'afastamento') return copiar(`${topo}\n${s.textoAfastamento || s.portaria}`);
-    const l = Object.entries(EIXOS).flatMap(([x, e]) => { const itens = itensDoEixo(s, x).filter((i) => i.ativs.some(entra)); const obs = rad ? obsRad(s, x) : s.obs[`pit-${x}`]; return itens.length ? ['', `${e.nome.toUpperCase()}: ${fmt(t.porEixo[x])}h`, ...itens.map((i) => `${i.ref ? `${i.ref}. ` : ''}${i.texto}: ${fmt(i.horas)}h${rad ? `; executadas: ${fmt(i.executado)}h` : ''}`), ...(obs ? [`Observações: ${obs}`] : [])] : []; });
+    const l = Object.entries(EIXOS).flatMap(([x, e]) => { const itens = itensDoEixo(rad ? s : soPlano(s), x).filter((i) => i.ativs.some(entra)); const obs = rad ? obsRad(s, x) : s.obs[`pit-${x}`]; return itens.length ? ['', `${e.nome.toUpperCase()}: ${fmt(t.porEixo[x])}h`, ...itens.map((i) => `${i.ref ? `${i.ref}. ` : ''}${i.texto}: ${fmt(i.horas)}h${rad ? `; executadas: ${fmt(i.executado)}h` : ''}${i.ativs.some((a) => entra(a) && a.extra) ? ` (fora do PIT aprovado: ${i.ativs.filter((a) => entra(a) && a.extra).map((a) => `${a.titulo}, ${h(a.executado)}`).join('; ')})` : ''}`), ...(obs ? [`Observações: ${obs}`] : [])] : []; });
     return copiar([topo, ...l, '', `Total planejado: ${fmt(t.planejado)}h`, ...(rad ? [`Total executado: ${fmt(t.executado)}h`] : [])].join('\n'));
   },
   minutas() { const s = rota().s; const m = minutas(s, estado.d.docente); abrirDialogo('Modelos de declaração', html`<p>Apêndices da IN 01/2022 preenchidos com o seu plano. Só valem depois que o setor conferir e assinar.</p>${m.map((x) => html`<details id="m-${x.id}"><summary>${x.nome}</summary><pre>${x.texto}</pre><button type="button" class="botao leve" data-acao="copiar" data-texto="${x.texto}">Copiar</button></details>`)}`, 'largo'); },
@@ -544,8 +581,16 @@ const ENVIOS = {
   atividade(f, el) {
     const s = rota().s; const txtH = f.get('horas'); const horas = numero(txtH); if (txtH.trim() && horas == null) throw new Error('Digite só números nas horas, como 2,5.');
     const campos = { tipo: f.get('tipo'), eixo: f.get('eixo'), inciso: f.get('tipo') === 'outra' ? numero(f.get('inciso')) : null, titulo: f.get('titulo').trim() || porId[f.get('tipo')]?.nome || 'Atividade', horas: horas == null ? null : arred(horas), certeza: f.get('certeza'), base: f.get('base').trim(), remunerada: f.has('remunerada') };
-    if (el.dataset.id) Object.assign(s.atividades.find((a) => a.id === el.dataset.id), campos); else s.atividades.push(atividade(campos));
+    const atual = s.atividades.find((a) => a.id === el.dataset.id); if (atual?.extra) { campos.executado = campos.horas; campos.horas = null; }
+    if (atual) Object.assign(atual, campos); else s.atividades.push(atividade(campos));
     recalcularAulas(s); dlg.close(); mudou();
+  },
+  'sem-prova'(f) {
+    const s = rota().s; const horas = numero(f.get('horas')); if (!horas) throw new Error('Digite as horas por semana só com números, como 2,5.'); const falta = f.get('falta').trim(); if (!falta) throw new Error('Escreva o que falta conseguir.');
+    const tipo = f.get('tipo'); if (tipo === 'aulas' && aulasAutomaticas(s)) throw new Error('As aulas saem das turmas. Adicione a turma na aba PIT.');
+    const i = escolhasDoEixo(s, f.get('eixo')).find((x) => x.chave === f.get('item'));
+    const a = adicionarSemProva(s, { tipo, eixo: f.get('eixo'), inciso: i.inciso, titulo: porId[tipo]?.nome || i.texto, horas, falta });
+    ui.filtroSaldo = 'todos'; dlg.close(); mudou(); avisar('Item e pendência adicionados.'); setTimeout(() => irPara(a.id), 60);
   },
   turma(f, el) {
     const s = rota().s; const ch = numero(f.get('chSemestre')); if (ch == null) throw new Error('Digite as horas do semestre só com números.');

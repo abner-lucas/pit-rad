@@ -78,8 +78,14 @@ export const CALCULOS = [
   ['Preparação e atendimento', 'horas de aula − horas de reunião', 'Preparação e reuniões, juntas, são iguais às aulas. De 1 a 2h são de atendimento ao aluno.', IN('art. 15, §§1º e 2º', 10)],
   ['Reuniões', 'até 2h por semana', 'No regime de 20h, as reuniões já estão dentro da preparação.', RES('arts. 21 e 23 a 26', 10)],
   ['Demais atividades', 'regime − aulas − preparação − reuniões', 'Orientação, projetos de ensino, pesquisa, extensão, gestão e representação.', RES('Anexo', 17)],
-  ['RAD', 'horas executadas − horas aprovadas no PIT', 'Resultado negativo pede justificativa. Só entram as atividades do PIT aprovado.', IN('art. 6º, §1º', 4)],
+  ['RAD', 'horas executadas − horas aprovadas no PIT', 'Resultado negativo pede justificativa. A base é o PIT aprovado.', IN('art. 6º, §1º', 4)],
 ];
+
+// Lido na IN 01/2022 inteira e nos arts. 33 a 38 da Res. 779/2022: nenhum trata de atividade incluída depois da aprovação do PIT.
+export const FORA_DO_PIT = {
+  779: { texto: 'A IN 01/2022 não diz como o RAD trata atividade feita fora do PIT aprovado. Casos omissos são resolvidos pelas pró-reitorias. Confirme com a Direção de Ensino antes de lançar.', ref: IN('arts. 6º e 35', '4 e 15') },
+  194: { texto: 'Este semestre segue a IN 01/2018, que não foi conferida neste ponto. Confirme com a Direção de Ensino como o RAD trata atividade feita fora do PIT aprovado.', ref: '' },
+};
 
 // max = horas por semana; null = a norma não fixa um número.
 export const CATALOGO = [
