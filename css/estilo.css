@@ -306,6 +306,9 @@ pre { white-space: pre-wrap; font: inherit; font-size: .94rem; background: var(-
   :root, :root[data-tema] { --sup: #fff; --fundo: #fff; --tinta: #000; --texto2: #333; --linha: #999; color-scheme: light; }
   .topo, .cabeca, .abas, .rodape, .sem-impressao, #avisos, .pular { display: none !important; }
   main, .bloco { padding: 0; } .rolar { overflow: visible; } tr { break-inside: avoid; } body { font-size: 10.5pt; }
+  /* grade não se divide entre páginas: as tabelas saíam umas sobre as outras */
+  body, main, .bloco, .folha { display: block !important; min-height: 0 !important; margin: 0; } .folha > * + * { margin-top: 1rem; } .folha h3 { break-after: avoid; } .folha thead { break-after: avoid; }
+  @page { margin: 14mm; }
 }
 
 /* colunas numéricas, grupos e memória de cálculo */
