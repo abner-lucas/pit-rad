@@ -1,6 +1,6 @@
 // Dados do docente: ficam neste navegador e na pasta PIT RAD. Nunca no código do site.
-import { ID_SEMESTRE, normaDe, horasTurmas, numero, pitAprovado, arred } from './calculo.js';
-import { EIXOS, PERFIS, REGIMES, porId } from './regras.js';
+import { ID_SEMESTRE, normaDe, horasTurmas, numero, pitAprovado, arred, regimeDe } from './calculo.js';
+import { EIXOS, PERFIS, REGIMES, NORMAS, perfisDo, porId } from './regras.js';
 
 const CHAVE = 'pitrad:dados'; const CFG = 'pitrad:cfg';
 export const novoId = () => Math.random().toString(36).slice(2, 9);
@@ -18,30 +18,35 @@ export function atividade(a = {}) {
   return {
     id: txt(a.id, 20).replace(/\W/g, '') || novoId(), tipo, eixo: um(a.eixo, Object.keys(EIXOS), porId[tipo]?.eixo || 'ensino'), titulo: txt(a.titulo, 300) || porId[tipo]?.nome || 'Atividade',
     horas: a.extra === true ? null : numero(a.horas), extra: a.extra === true, certeza: um(a.certeza, ['proposta', 'confirmar'], 'proposta'), base: txt(a.base), inciso: Number.isInteger(a.inciso) && a.inciso > 0 && a.inciso < 18 ? a.inciso : null, remunerada: a.remunerada === true, fora: a.fora === true,
-    executado: numero(a.executado), comprovadas: numero(a.comprovadas), prova: um(a.prova, ['falta', 'parcial', 'ok'], 'falta'), provaNota: txt(a.provaNota), justificativa: txt(a.justificativa),
+    validade: data(a.validade), executado: numero(a.executado), comprovadas: numero(a.comprovadas), prova: um(a.prova, ['falta', 'parcial', 'ok'], 'falta'), provaNota: txt(a.provaNota), justificativa: txt(a.justificativa),
     arquivos: [...new Set(lista(a.arquivos).filter((c) => typeof c === 'string').map((c) => c.normalize('NFC')))],
   };
 }
 export const turma = (t = {}) => ({ id: txt(t.id, 20).replace(/\W/g, '') || novoId(), codigo: txt(t.codigo, 40), disciplina: txt(t.disciplina, 200), turma: txt(t.turma, 40), chTotal: txt(String(t.chTotal ?? ''), 40), chSemestre: numero(t.chSemestre) ?? 0, conta: t.conta !== false, obs: txt(t.obs) });
 
-export function semestre(s = {}) {
+// O que muda na vida funcional e não pode reescrever um documento já aprovado.
+const retrato = (d) => ({ cargo: txt(d.cargo, 120), campus: txt(d.campus, 100), formacoes: lista(d.formacoes).map(formacao) });
+const fechado = (v) => ['aprovado', 'homologado'].includes(v);
+export function semestre(s = {}, docente = {}) {
   if (!ID_SEMESTRE.test(s.id)) throw new Error('Semestre inválido. Use o formato 2027.1.');
   return {
-    id: s.id, norma: um(s.norma, ['779', '194'], normaDe(s.id)), situacao: um(s.situacao, ['atividade', 'afastamento'], 'atividade'), perfil: um(s.perfil, Object.keys(PERFIS), 'geral'),
+    id: s.id, norma: um(s.norma, Object.keys(NORMAS), normaDe(s.id)), tipoRegime: um(s.tipoRegime, Object.keys(REGIMES), docente.tipoRegime || 'DE'), situacao: um(s.situacao, ['atividade', 'afastamento'], 'atividade'), perfil: um(s.perfil, Object.keys(PERFIS), 'geral'),
     pit: um(s.pit, ESTADOS, 'rascunho'), rad: um(s.rad, ESTADOS, 'rascunho'), inicio: data(s.inicio), portaria: txt(s.portaria), textoAfastamento: txt(s.textoAfastamento), arquivosAfastamento: lista(s.arquivosAfastamento).filter((c) => typeof c === 'string'),
     notas: txt(s.notas, 20000), mudancaFormacao: s.mudancaFormacao === true, parecerPit: txt(s.parecerPit), parecerRad: txt(s.parecerRad),
     obs: Object.fromEntries(Object.keys(EIXOS).flatMap((x) => [`pit-${x}`, `rad-${x}`]).map((k) => [k, txt(s.obs?.[k])]).filter(([, v]) => v)), turmas: lista(s.turmas).map(turma), atividades: lista(s.atividades).map(atividade),
     pendencias: lista(s.pendencias).map((p) => ({ id: novoId(), texto: txt(p.texto, 2000), feito: p.feito === true, atividade: txt(p.atividade, 20).replace(/\W/g, '') })).filter((p) => p.texto),
+    retratos: Object.fromEntries(['pit', 'rad'].filter((k) => fechado(s[k])).map((k) => [k, retrato(s.retratos?.[k] || docente)])),
     checklist: Object.fromEntries(Object.entries(s.checklist || {}).filter(([, v]) => v === true)), driveId: /^[\w-]{10,80}$/.test(s.driveId || '') ? s.driveId : '',
   };
 }
 export function normalizar(d) {
   if (!d || typeof d !== 'object' || !Array.isArray(d.semestres)) throw new Error('Este arquivo não é um backup da plataforma.');
   const vistos = new Set(); const dc = d.docente || {}; const tipo = um(String(dc.tipoRegime || ''), Object.keys(REGIMES), dc.regime === 20 ? '20' : 'DE');
+  const docente = { nome: txt(dc.nome, 200), siape: txt(dc.siape, 20), ...retrato(dc), tipoRegime: tipo, regime: REGIMES[tipo].horas };
   return {
-    versao: 1, revisao: txt(d.revisao, 60), docente: { nome: txt(dc.nome, 200), siape: txt(dc.siape, 20), campus: txt(dc.campus, 100), cargo: txt(dc.cargo, 120), formacoes: lista(dc.formacoes).map(formacao), tipoRegime: tipo, regime: REGIMES[tipo].horas },
+    versao: 1, revisao: txt(d.revisao, 60), docente,
     links: { drivePasta: /^[\w-]{10,80}$/.test(d.links?.drivePasta || '') ? d.links.drivePasta : '', normas: link(d.links?.normas) },
-    semestres: d.semestres.map(semestre).filter((s) => !vistos.has(s.id) && vistos.add(s.id)).sort((a, b) => a.id.localeCompare(b.id)),
+    semestres: d.semestres.map((s) => semestre(s, docente)).filter((s) => !vistos.has(s.id) && vistos.add(s.id)).sort((a, b) => a.id.localeCompare(b.id)),
   };
 }
 export const vazio = () => normalizar({ semestres: [] });
@@ -55,6 +60,21 @@ export function guardar() { localStorage.setItem(CHAVE, JSON.stringify(estado.d)
 export function apagarDaqui() { localStorage.removeItem(CHAVE); localStorage.removeItem(CFG); }
 export function marcarMudanca() { estado.d.revisao = `${new Date().toISOString()}-${novoId()}`; guardar(); }
 export { CHAVE };
+
+// Aprovar guarda os dados do docente daquele momento; reabrir volta a usar os atuais.
+export function mudarSituacao(s, doc, v, docente) {
+  s[doc] = v; if (fechado(v)) s.retratos[doc] ??= retrato(docente); else delete s.retratos[doc];
+  if (doc === 'pit' && !fechado(v)) mudarSituacao(s, 'rad', 'rascunho', docente);
+}
+export const docenteDe = (s, doc, docente) => ({ ...docente, ...s.retratos[doc], tipoRegime: s.tipoRegime });
+// O regime é de cada semestre. Se o grupo escolhido não existe nele, vai para o primeiro do regime.
+export function mudarRegime(s, v) { s.tipoRegime = v; if (PERFIS[s.perfil].regime !== regimeDe(s)) s.perfil = perfisDo(regimeDe(s))[0][0]; }
+// Atividade que segue em outro semestre: sem comprovantes nem horas executadas, e com a origem anotada.
+export function continuar(a, { de, para, horas }) {
+  const base = a.base.replace(/^De 20\d\d\.[12]: /, '');
+  return atividade({ tipo: a.tipo, eixo: a.eixo, inciso: de.norma === para.norma ? a.inciso : null, titulo: a.titulo, horas, base: base && `De ${de.id}: ${base}`, validade: a.validade, remunerada: a.remunerada, certeza: 'confirmar' });
+}
+export const continuarTurma = (t) => turma({ ...t, id: '' });
 
 // As horas de aula saem das turmas. Sem turmas o campo fica livre; com o PIT aprovado, nada muda.
 export const aulasAutomaticas = (s) => s.turmas.length > 0 && !pitAprovado(s);

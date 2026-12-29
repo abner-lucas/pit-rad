@@ -5,6 +5,19 @@ const RES = (item, pagina) => `Res. 779/2022, ${item}, p. ${pagina}`;
 
 export const SEMANAS = 20; // IN 01/2022, art. 4º
 
+// Norma nova: incluir aqui com o semestre em que começa a valer, e completar INCISOS, ITEM_DO_TIPO e FORA_DO_PIT.
+export const NORMAS = {
+  194: { desde: '2019.1', resolucao: 'Res. 194/2018', instrucao: 'IN 01/2018', extensao: { apendice: 'G', base: 'Art. 18 da Resolução 194/2018' }, pesquisa: { apendice: 'I', base: 'Art. 15 da Resolução 194/2018' } },
+  779: { desde: '2023.1', resolucao: 'Res. 779/2022', instrucao: 'IN 01/2022', extensao: { apendice: 'E', base: 'Art. 16 da Resolução 779/2022' }, pesquisa: { apendice: 'G', base: 'Art. 13 da Resolução 779/2022' } },
+};
+export const CONFERIDA_ATE = '2026.2'; // último semestre em que a vigência das normas foi conferida
+// Nos semestres da norma de 2018, a referência é a do artigo equivalente da IN 01/2018.
+const REF_2018 = {
+  'IN 01/2022, art. 4º, p. 3': 'IN 01/2018, art. 4º, p. 3', 'IN 01/2022, art. 6º, p. 4': 'IN 01/2018, art. 6º, p. 4', 'IN 01/2022, art. 6º, §1º, p. 4': 'IN 01/2018, arts. 3º, §9º, e 6º, §1º, p. 3 e 4',
+  'IN 01/2022, art. 2º, §5º, p. 2': 'IN 01/2018, art. 4º, §2º, p. 3', 'IN 01/2022, art. 34': 'IN 01/2018, art. 33', 'IN 01/2022, art. 28': 'IN 01/2018, art. 27', 'Res. 779/2022, art. 34, p. 14': 'Res. 194/2018, art. 34, p. 15',
+};
+export const refDa = (norma, ref) => (norma !== '194' || !ref ? ref : REF_2018[ref] ?? (/^(IN 01\/2022|Res\. 779)/.test(ref) && !ref.includes('art. 55') ? `${ref} (norma atual)` : ref));
+
 export const EIXOS = {
   ensino: { nome: 'Ensino', pasta: '1 - Ensino' },
   pesquisa: { nome: 'Pesquisa', pasta: '2 - Pesquisa' },
@@ -84,7 +97,7 @@ export const CALCULOS = [
 // Lido na IN 01/2022 inteira e nos arts. 33 a 38 da Res. 779/2022: nenhum trata de atividade incluída depois da aprovação do PIT.
 export const FORA_DO_PIT = {
   779: { texto: 'A IN 01/2022 não diz como o RAD trata atividade feita fora do PIT aprovado. Casos omissos são resolvidos pelas pró-reitorias. Confirme com a Direção de Ensino antes de lançar.', ref: IN('arts. 6º e 35', '4 e 15') },
-  194: { texto: 'Este semestre segue a IN 01/2018, que não foi conferida neste ponto. Confirme com a Direção de Ensino como o RAD trata atividade feita fora do PIT aprovado.', ref: '' },
+  194: { texto: 'A IN 01/2018 não diz como o RAD trata atividade feita fora do PIT aprovado: ela só define o PIT como base do RAD e deixa os casos omissos para as pró-reitorias. Confirme com a Direção de Ensino.', ref: 'IN 01/2018, arts. 3º, §9º, 6º e 34, p. 3, 4 e 15' },
 };
 
 // max = horas por semana; null = a norma não fixa um número.

@@ -364,6 +364,11 @@ select:disabled, input:disabled, textarea[readonly] { background: var(--vaga); b
 .filtros { flex-wrap: wrap; } .filtros button { padding: .4rem .9rem; }
 .contas-saldo { display: grid; gap: .4rem; font-size: .94rem; max-width: 80ch; padding-bottom: .6rem; }
 .tarefas .caixa span { min-width: 0; }
+
+/* novo semestre: o que continua */
+.continua { display: grid; gap: .5rem; margin-top: 1rem; } .continua legend { font-weight: 700; padding-bottom: .4rem; }
+.cont-linha { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; gap: .8rem; align-items: center; border-top: 1px solid var(--linha); }
+.cont-linha .caixa span { min-width: 0; overflow-wrap: anywhere; }
 @media screen and (max-width: 760px) {
   .filtros { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; } .filtros button { margin: 0; }
   .saldo tr:not(#x) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem .6rem; } .saldo td:nth-child(5) { grid-column: 1 / span 2; min-width: 0; }
