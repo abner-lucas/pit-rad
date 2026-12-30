@@ -1,6 +1,7 @@
 import { EIXOS, NORMAS, refDa, PERFIS, REGIMES, CALCULOS, perfisDo, CATALOGO, porId, CHECKLIST, DUVIDAS, PASTA_AFASTAMENTO, FORA_DO_PIT } from './regras.js';
-import { fmt, entra, numero, semanal, totais, auditar, auditarRad, auditarProvas, naoFeita, comoExecutado, pitAprovado, memoria, horasTurmas, preparacaoIdeal, itensDoEixo, incisosDo, obsSugerida, obsRad, nomeTurma, proximoId, prazos, buscar, ID_SEMESTRE, normaDe, arred, soPlano, comprovadasDe, regimeDe, basesPara, continuaveis, turmasAnuais, limiteDe, saldo, rotulosSaldo, escolhasDoEixo, FILTROS_SALDO } from './calculo.js';
-import { estado, cfg, salvarCfg, carregar, guardar, marcarMudanca, normalizar, semestre, atividade, formacao, NIVEIS, turma, vazio, novoId, recalcularAulas, aulasAutomaticas, marcarProva, adicionarSemProva, incluirNoPlano, mudarSituacao, docenteDe, mudarRegime, continuar, continuarTurma, decidirSincronia, apagarDaqui, ESTADOS, CHAVE } from './estado.js';
+import { fmt, entra, numero, semanal, totais, auditar, auditarRad, auditarProvas, naoFeita, comoExecutado, pitAprovado, memoria, horasTurmas, preparacaoIdeal, itensDoEixo, incisosDo, obsSugerida, obsRad, nomeTurma, proximoId, prazos, buscar, ID_SEMESTRE, normaDe, arred, soPlano, comprovadasDe, regimeDe, basesPara, continuaveis, turmasAnuais, limiteDe, saldo, rotulosSaldo, escolhasDoEixo, FILTROS_SALDO, dataBR, resumoAtendimento, turmasVinculadas } from './calculo.js';
+import { documentos } from './documentos.js';
+import { estado, cfg, salvarCfg, carregar, guardar, marcarMudanca, normalizar, semestre, atividade, formacao, NIVEIS, turma, vazio, novoId, recalcularAulas, aulasAutomaticas, marcarProva, adicionarSemProva, incluirNoPlano, mudarSituacao, docenteDe, mudarRegime, continuar, continuarTurma, decidirSincronia, salvarAtendimento, mudarHorario, apagarDaqui, ESTADOS, CHAVE } from './estado.js';
 import { criarDrive, criarLocal, temPastaLocal, pastaGuardada, pastasDe } from './pastas.js';
 import { ladrilhos, motivo } from './ladrilhos.js';
 import { minutas } from './minutas.js';
@@ -20,7 +21,6 @@ const docente = (s, doc) => docenteDe(s, doc, estado.d.docente);
 const rota = () => { const p = decodeURIComponent(location.hash.slice(2)).split('/'); return p[0] === 's' ? { tela: 'semestre', s: sem(p[1]), id: p[1], aba: p[2] || 'pit' } : { tela: p[0] || 'painel' }; };
 const noPlano = (s, x) => s.atividades.filter((a) => a.eixo === x && entra(a));
 const h = (v) => (v == null ? 'a definir' : `${fmt(v)}h`);
-const dataBR = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const RAMO = { rascunho: 'em preenchimento', enviado: 'cadastrado', aprovado: 'aprovado', homologado: 'homologado' };
 const SITUACAO = { rascunho: 'Em preenchimento', enviado: 'Cadastrado, aguardando análise', aprovado: 'Aprovado pela Coordenação', homologado: 'Homologado pela Diretoria' };
@@ -70,11 +70,21 @@ async function sincronizarAgora() {
       if (p.tipo === 'drive' && estado.d && estado.d.links.drivePasta !== p.raizId) { estado.d.links.drivePasta = p.raizId; marcarMudanca(); decisao = 'gravar'; }
       const revisao = estado.d?.revisao || '';
       if (decisao === 'gravar') await p.gravarDados(JSON.stringify(estado.d, null, 1));
-      cfg[`base-${p.tipo}`] = revisao; salvarCfg();
+      cfg[`base-${p.tipo}`] = revisao; if (!remoto) cfg.docs[p.tipo] = {}; salvarCfg();
+      await gravarDocumentos(p);
     }
     ui.sinc = '';
   } finally { ui.salvando = false; pintarLigacao(); }
 }
+// Os .md saem dos dados. Guarda o último texto gravado em cada pasta para só refazer o que mudou.
+async function gravarDocumentos(p) {
+  const feitos = cfg.docs[p.tipo] ??= {};
+  for (const s of estado.d?.semestres || []) for (const [nome, texto] of documentos(s)) {
+    const chave = `${s.id}/${nome}`; const marca = resumir(texto); if (feitos[chave] === marca) continue;
+    await p.gravarDocumento(s.id, nome, texto); feitos[chave] = marca; salvarCfg();
+  }
+}
+const resumir = (t) => { let n = 5381; for (let i = 0; i < t.length; i++) n = ((n * 33) ^ t.charCodeAt(i)) >>> 0; return `${t.length}-${n}`; };
 function falhou(e) { if (e?.name === 'AbortError') return; ui.sinc = e.message; pintarLigacao(); avisar(e.message || 'Algo deu errado. Tente de novo.', { erro: true }); if (e.sessao) agendar(); }
 const tentar = (f) => (...a) => Promise.resolve().then(() => f(...a)).catch(falhou);
 
@@ -264,7 +274,16 @@ function abaComprovantes(s) {
   if (s.situacao === 'afastamento') return html`${blocoAfastamento(s, true)}${listaArquivos(s)}`;
   return html`<div class="duas"><div class="principal">
 ${Object.entries(EIXOS).map(([x, e]) => { const l = noPlano(s, x); return l.length ? html`<section class="bloco eixo ${x}">${cabecaEixo(x, `${l.filter((a) => a.prova === 'ok').length} de ${plural(l.length, 'comprovado', 'comprovados')}`, 2)}${l.map((a) => linhaProva(s, a))}</section>` : ''; })}
-${s.atividades.length ? '' : html`<p class="vazio">O PIT ainda não tem atividades. <a href="#/s/${s.id}/pit">Montar o PIT</a></p>`}${listaArquivos(s)}</div>${lateral(s, auditarProvas(s), 'Comprovantes por completar')}</div>`;
+${s.atividades.length ? '' : html`<p class="vazio">O PIT ainda não tem atividades. <a href="#/s/${s.id}/pit">Montar o PIT</a></p>`}${blocoAtendimento(s)}${listaArquivos(s)}</div>${lateral(s, auditarProvas(s), 'Comprovantes por completar')}</div>`;
+}
+// O horário vem do plano de disciplina; cada atendimento realizado entra na lista, com ou sem anotação no diário.
+function blocoAtendimento(s) {
+  const trava = travaEm(pitAprovado(s)); const l = s.atendimentos;
+  const junto = (t) => estado.d.semestres.filter((x) => x !== s && turmasVinculadas(estado.d.semestres, s, t).some((y) => x.turmas.includes(y))).map((x) => x.id);
+  return html`<section class="bloco" id="a-atendimento"><div class="barra"><h2>Atendimento intraescolar</h2><button type="button" class="botao" data-acao="novo-atendimento">Adicionar atendimento</button></div>
+<p>${s.norma === '779' ? 'De 1 a 2h por semana, já dentro da preparação de aulas: não muda o total. O comprovante é a anotação no diário, com os alunos e a metodologia.' : 'Na Res. 194/2018, o atendimento é um item separado da preparação de aulas.'}${s.norma === '779' ? html` <span class="fonte">IN 01/2022, art. 15</span>` : ''}</p>
+${s.turmas.length ? html`<h3>Horário no plano de disciplina</h3>${trava ? html`<p class="nota">O PIT está aprovado. Reabra o PIT para mudar os horários.</p>` : ''}<div class="campos folgados">${s.turmas.map((t) => { const o = junto(t); return html`<label>${t.disciplina} ${t.turma}<input id="at-${t.id}" data-campo="turma:${t.id}:atendimento" value="${t.atendimento}" maxlength="200" placeholder="Não informado" ${trava}>${o.length ? html`<small>Vale também para ${o.join(' e ')}</small>` : ''}</label>`; })}</div>` : ''}
+<h3>Atendimentos realizados</h3>${l.length ? html`<p>${resumoAtendimento(s)}</p><ul class="tarefas">${l.map((a) => html`<li><p><b>${dataBR(a.data)}${a.inicio ? `, ${a.inicio}${a.fim ? ` às ${a.fim}` : ''}` : ''}</b> ${[a.quem, a.assunto].filter(Boolean).join('. ')} <small>${a.diario ? 'Anotado no diário' : 'Sem anotação no diário'}</small></p><button type="button" class="link" data-acao="editar-atendimento" data-id="${a.id}" aria-label="Editar atendimento de ${dataBR(a.data)}">Editar</button></li>`)}</ul>` : html`<p class="vazio">Nenhum atendimento registrado neste semestre.</p>`}</section>`;
 }
 function abaRad(s) {
   if (!pitAprovado(s)) return html`<section class="bloco"><h2>O RAD depende do PIT aprovado</h2><p>O RAD registra o que foi executado e usa o PIT aprovado como referência. Situação do PIT ${s.id}: ${SITUACAO[s.pit].toLowerCase()}. Quando a coordenação aprovar no SIGAA, registre aqui: o plano fica travado e o RAD é aberto com as mesmas atividades e horas.</p><p class="fonte">${refDa(s.norma, 'IN 01/2022, art. 6º, §1º, p. 4')}</p>
@@ -374,7 +393,7 @@ ${lo ? html`<button type="button" class="botao leve" data-acao="desligar" data-v
 }
 function telaAjustes() {
   const d = estado.d?.docente ?? { nome: '', siape: '', cargo: '', campus: '', tipoRegime: 'DE' };
-  return html`<h1>Ajustes</h1><section class="bloco"><h2>Pastas</h2>${blocoConexoes()}${ligadas().length === 2 ? html`<p class="nota">Com as duas conectadas, cada arquivo enviado vai para ambas.</p>` : ''}${cfg.clientId ? html`<p><button type="button" class="link" data-acao="preparar-drive">Trocar o código do Google</button></p>` : ''}</section>
+  return html`<h1>Ajustes</h1><section class="bloco"><h2>Pastas</h2>${blocoConexoes()}${ligadas().length === 2 ? html`<p class="nota">Com as duas conectadas, cada arquivo enviado vai para ambas. PIT, RAD e PENDÊNCIAS em .md são refeitos nas duas a cada mudança.</p>` : ''}${cfg.clientId ? html`<p><button type="button" class="link" data-acao="preparar-drive">Trocar o código do Google</button></p>` : ''}</section>
 <section class="bloco"><h2>Dados do docente</h2><div class="campos folgados"><label>Nome<input id="dc-nome" data-campo="doc:nome" value="${d.nome}" autocomplete="name"></label><label>SIAPE<input id="dc-siape" inputmode="numeric" data-campo="doc:siape" value="${d.siape}"></label><label class="cargo">Cargo<input id="dc-cargo" data-campo="doc:cargo" value="${d.cargo}" placeholder="Como aparece no SIGAA"></label><label>Campus<input id="dc-campus" data-campo="doc:campus" value="${d.campus}"></label><label>Regime de trabalho atual<select id="dc-regime" data-campo="doc:tipoRegime">${opcoes(Object.entries(REGIMES).map(([k, r]) => [k, r.nome]), d.tipoRegime)}</select></label><label class="largo">Endereço da pasta com as normas<input id="dc-normas" type="url" data-campo="link:normas" value="${estado.d?.links.normas || ''}" placeholder="https://drive.google.com/..."></label></div><p class="nota">O regime atual vale para os semestres novos; nos que já existem, mude no PIT de cada um. Documento aprovado mantém o cargo, o campus e as formações da data da aprovação.</p></section>
 <section class="bloco"><h2>Backup</h2><p>Os dados ficam neste navegador e nas pastas que você conectar. Nada é enviado para outro lugar.</p><div class="acoes"><button type="button" class="botao leve" data-acao="baixar-backup" ${estado.d ? '' : cru('disabled')}>Baixar backup</button><button type="button" class="botao leve" data-acao="abrir-backup">Abrir backup</button><button type="button" class="botao perigo" data-acao="limpar" ${estado.d ? '' : cru('disabled')}>Apagar deste navegador</button></div></section>`;
 }
@@ -431,7 +450,7 @@ function editarCampo(el) {
   if (grupo === 'obs') { if (v.trim()) s.obs[k[0]] = v; else delete s.obs[k[0]]; }
   if (grupo === 'pend') s.pendencias.find((p) => p.id === k[0]).feito = v;
   if (grupo === 'check') { if (v) s.checklist[k[0]] = true; else delete s.checklist[k[0]]; }
-  if (grupo === 'turma') { s.turmas.find((t) => t.id === k[0])[k[1]] = v; recalcularAulas(s); }
+  if (grupo === 'turma') { const t = s.turmas.find((x) => x.id === k[0]); if (k[1] === 'atendimento') mudarHorario(estado.d.semestres, s, t, v); else { t[k[1]] = v; recalcularAulas(s); } }
   if (grupo === 'ativ') {
     const a = s.atividades.find((i) => i.id === k[0]);
     if (['horas', 'executado', 'comprovadas'].includes(k[1])) { const n = numero(v); if (v.trim() && n == null) { avisar('Digite só números, como 2,5.', { erro: true }); return agendar(); } a[k[1]] = n == null ? null : arred(n); } else if (k[1] === 'usar') { if (a.extra) incluirNoPlano(a); else a.fora = !v; } else if (k[1] === 'prova') marcarProva(s, a, v); else a[k[1]] = v;
@@ -492,6 +511,11 @@ function dialogoTurma(t) {
   const calc = () => { const n = numero($('#ft-total').value); if (n != null && (nova || $('#ft-anual').checked)) $('#ft-sem').value = fmt($('#ft-anual').checked ? n / 2 : n); };
   $('#ft-anual').onchange = calc; $('#ft-total').onchange = calc;
 }
+function dialogoAtendimento(a) {
+  abrirDialogo(a ? 'Editar atendimento' : 'Adicionar atendimento', html`<form data-envio="atendimento" data-id="${a?.id || ''}"><div class="campos"><label>Data<input name="data" type="date" required value="${a?.data}"></label><label>Início<input name="inicio" type="time" value="${a?.inicio}"></label><label>Fim<input name="fim" type="time" value="${a?.fim}"></label>
+<label class="largo">Alunos ou equipe<input name="quem" required maxlength="200" value="${a?.quem}"></label><label class="largo">Assunto e metodologia<input name="assunto" maxlength="500" value="${a?.assunto}"></label><label class="caixa largo"><input type="checkbox" name="diario" ${a?.diario ? cru('checked') : ''}><span>Está anotado no diário</span></label></div>
+<div class="acoes"><button class="botao">${a ? 'Salvar' : 'Adicionar'}</button>${a ? html`<button type="button" class="botao perigo" data-acao="tirar-atendimento" data-id="${a.id}">Remover</button>` : ''}</div></form>`);
+}
 function dialogoSemestre() {
   const todos = estado.d?.semestres || []; const ult = todos.at(-1); const reg = estado.d?.docente.tipoRegime || 'DE'; const hoje = new Date(); const id = ult ? proximoId(ult.id) : `${hoje.getFullYear()}.${hoje.getMonth() < 6 ? 1 : 2}`;
   abrirDialogo('Novo semestre', html`<form data-envio="semestre"><div class="campos"><label>Semestre<input name="id" id="fs-id" required pattern="20[0-9]{2}\\.[12]" title="Ano, ponto e 1 ou 2. Ex.: 2027.1" value="${id}"></label><label>Início do semestre letivo<input name="inicio" id="fs-inicio" type="date"></label><label class="largo">Regime de trabalho<select name="tipoRegime" id="fs-regime">${opcoes(Object.entries(REGIMES).map(([k, r]) => [k, r.nome]), reg)}</select></label><label class="largo">Grupo da tabela de carga horária<select name="perfil" id="fs-grupo"></select></label></div><p id="fs-quando"></p>
@@ -539,7 +563,7 @@ async function enviarArquivos(s, pasta, arquivos) {
 }
 function baixarTexto(nome, texto) { const u = URL.createObjectURL(new Blob([texto], { type: 'application/json' })); const a = Object.assign(document.createElement('a'), { href: u, download: nome }); a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }
 const copiar = async (t, msg = 'Texto copiado.') => { await navigator.clipboard.writeText(t); avisar(msg); };
-function irPara(id) { const el = document.getElementById(`a-${id}`); if (!el) return; el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); el.classList.remove('realce'); requestAnimationFrame(() => el.classList.add('realce')); (el.querySelector('input:not([readonly])') || el.querySelector('button'))?.focus({ preventScroll: true }); }
+function irPara(id) { const el = document.getElementById(`a-${id}`); if (!el) { if (id === 'atendimento') location.hash = `#/s/${rota().id}/comprovantes`; return; } el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); el.classList.remove('realce'); requestAnimationFrame(() => el.classList.add('realce')); (el.querySelector('input:not([readonly])') || el.querySelector('button'))?.focus({ preventScroll: true }); }
 
 const ACOES = {
   fechar: () => dlg.close(), 'ir-ajustes': () => { if (ui.sinc && ligadas().length) { avisar(ui.sinc, { erro: true }); return sincronizar(); } if (pastas.drive && !pastas.drive.ativo) return conectar('drive'); location.hash = '#/ajustes'; },
@@ -570,6 +594,8 @@ const ACOES = {
   },
   'executado-igual'() { rota().s.atividades.filter((a) => entra(a) && a.executado == null && a.prova === 'ok').forEach((a) => { a.executado = a.horas; }); mudou(); },
   situacao(b) { const s = rota().s; s.situacao = b.dataset.valor; mudou(); },
+  'novo-atendimento': () => dialogoAtendimento(), 'editar-atendimento': (b) => dialogoAtendimento(rota().s.atendimentos.find((a) => a.id === b.dataset.id)),
+  'tirar-atendimento'(b) { const s = rota().s; const antes = s.atendimentos; dlg.close(); s.atendimentos = antes.filter((a) => a.id !== b.dataset.id); mudou(); avisar('Atendimento removido.', { desfazer: () => { s.atendimentos = antes; mudou(); } }); },
   'nova-turma': () => dialogoTurma(), 'editar-turma': (b) => dialogoTurma(rota().s.turmas.find((t) => t.id === b.dataset.id)),
   'tirar-turma'(b) { const s = rota().s; dlg.close(); const zerar = () => { recalcularAulas(s); if (!s.turmas.length) { const a = s.atividades.find((i) => i.tipo === 'aulas' && !i.extra); if (a) a.horas = 0; } }; remover(s.turmas, b.dataset.id, 'Turma', zerar); },
   'nova-atividade': (b) => dialogoAtividade(null, b.dataset.tipo && { tipo: b.dataset.tipo, eixo: b.dataset.eixo, inciso: +b.dataset.inciso }), 'sugerir-obs'(b) { const s = rota().s; const [doc, x] = b.dataset.id.split('-'); s.obs[b.dataset.id] = obsSugerida(doc === 'rad' ? comoExecutado(s) : s, x); mudou(); },
@@ -619,6 +645,11 @@ const ENVIOS = {
     const c = { ...Object.fromEntries(['disciplina', 'codigo', 'turma', 'chTotal', 'obs'].map((k) => [k, f.get(k).trim()])), chSemestre: ch, conta: f.has('conta') };
     if (el.dataset.id) Object.assign(s.turmas.find((t) => t.id === el.dataset.id), c); else s.turmas.push(turma(c));
     recalcularAulas(s); dlg.close(); mudou();
+  },
+  atendimento(f, el) {
+    const c = { ...Object.fromEntries(['data', 'inicio', 'fim', 'quem', 'assunto'].map((k) => [k, f.get(k).trim()])), diario: f.has('diario') };
+    if (c.inicio && c.fim && c.fim <= c.inicio) throw new Error('O fim precisa ser depois do início.');
+    salvarAtendimento(rota().s, c, el.dataset.id); dlg.close(); mudou();
   },
   formacao(f, el) { const l = estado.d.docente.formacoes; const c = Object.fromEntries(['nivel', 'subtipo', 'curso'].map((k) => [k, f.get(k).trim()])); if (el.dataset.id) Object.assign(l.find((x) => x.id === el.dataset.id), c); else l.push(formacao(c)); l.sort((a, b) => NIVEIS.indexOf(a.nivel) - NIVEIS.indexOf(b.nivel)); dlg.close(); mudou(); },
   async semestre(f) {

@@ -1,5 +1,5 @@
 // Dados do docente: ficam neste navegador e na pasta PIT RAD. Nunca no código do site.
-import { ID_SEMESTRE, normaDe, horasTurmas, numero, pitAprovado, arred, regimeDe } from './calculo.js';
+import { ID_SEMESTRE, turmasVinculadas, normaDe, horasTurmas, numero, pitAprovado, arred, regimeDe } from './calculo.js';
 import { EIXOS, PERFIS, REGIMES, NORMAS, perfisDo, porId } from './regras.js';
 
 const CHAVE = 'pitrad:dados'; const CFG = 'pitrad:cfg';
@@ -22,7 +22,12 @@ export function atividade(a = {}) {
     arquivos: [...new Set(lista(a.arquivos).filter((c) => typeof c === 'string').map((c) => c.normalize('NFC')))],
   };
 }
-export const turma = (t = {}) => ({ id: txt(t.id, 20).replace(/\W/g, '') || novoId(), codigo: txt(t.codigo, 40), disciplina: txt(t.disciplina, 200), turma: txt(t.turma, 40), chTotal: txt(String(t.chTotal ?? ''), 40), chSemestre: numero(t.chSemestre) ?? 0, conta: t.conta !== false, obs: txt(t.obs) });
+export const turma = (t = {}) => ({ id: txt(t.id, 20).replace(/\W/g, '') || novoId(), codigo: txt(t.codigo, 40), disciplina: txt(t.disciplina, 200), turma: txt(t.turma, 40), chTotal: txt(String(t.chTotal ?? ''), 40), chSemestre: numero(t.chSemestre) ?? 0, conta: t.conta !== false, obs: txt(t.obs), atendimento: txt(t.atendimento, 200) });
+const hora = (v) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(v || '') ? v : '');
+export const atendimento = (a = {}) => ({ id: txt(a.id, 20).replace(/\W/g, '') || novoId(), data: data(a.data), inicio: hora(a.inicio), fim: hora(a.fim), quem: txt(a.quem, 200), assunto: txt(a.assunto, 500), diario: a.diario === true });
+const porData = (a, b) => `${a.data} ${a.inicio}`.localeCompare(`${b.data} ${b.inicio}`);
+export function salvarAtendimento(s, campos, id) { const novo = atendimento({ ...campos, id }); s.atendimentos = [...s.atendimentos.filter((a) => a.id !== novo.id), novo].sort(porData); }
+export function mudarHorario(semestres, s, t, v) { turmasVinculadas(semestres, s, t).forEach((x) => { x.atendimento = v.trim(); }); }
 
 // O que muda na vida funcional e não pode reescrever um documento já aprovado.
 const retrato = (d) => ({ cargo: txt(d.cargo, 120), campus: txt(d.campus, 100), formacoes: lista(d.formacoes).map(formacao) });
@@ -33,7 +38,7 @@ export function semestre(s = {}, docente = {}) {
     id: s.id, norma: um(s.norma, Object.keys(NORMAS), normaDe(s.id)), tipoRegime: um(s.tipoRegime, Object.keys(REGIMES), docente.tipoRegime || 'DE'), situacao: um(s.situacao, ['atividade', 'afastamento'], 'atividade'), perfil: um(s.perfil, Object.keys(PERFIS), 'geral'),
     pit: um(s.pit, ESTADOS, 'rascunho'), rad: um(s.rad, ESTADOS, 'rascunho'), inicio: data(s.inicio), portaria: txt(s.portaria), textoAfastamento: txt(s.textoAfastamento), arquivosAfastamento: lista(s.arquivosAfastamento).filter((c) => typeof c === 'string'),
     notas: txt(s.notas, 20000), mudancaFormacao: s.mudancaFormacao === true, parecerPit: txt(s.parecerPit), parecerRad: txt(s.parecerRad),
-    obs: Object.fromEntries(Object.keys(EIXOS).flatMap((x) => [`pit-${x}`, `rad-${x}`]).map((k) => [k, txt(s.obs?.[k])]).filter(([, v]) => v)), turmas: lista(s.turmas).map(turma), atividades: lista(s.atividades).map(atividade),
+    obs: Object.fromEntries(Object.keys(EIXOS).flatMap((x) => [`pit-${x}`, `rad-${x}`]).map((k) => [k, txt(s.obs?.[k])]).filter(([, v]) => v)), turmas: lista(s.turmas).map(turma), atividades: lista(s.atividades).map(atividade), atendimentos: lista(s.atendimentos).map(atendimento).filter((a) => a.data).sort(porData),
     pendencias: lista(s.pendencias).map((p) => ({ id: novoId(), texto: txt(p.texto, 2000), feito: p.feito === true, atividade: txt(p.atividade, 20).replace(/\W/g, '') })).filter((p) => p.texto),
     retratos: Object.fromEntries(['pit', 'rad'].filter((k) => fechado(s[k])).map((k) => [k, retrato(s.retratos?.[k] || docente)])),
     checklist: Object.fromEntries(Object.entries(s.checklist || {}).filter(([, v]) => v === true)), driveId: /^[\w-]{10,80}$/.test(s.driveId || '') ? s.driveId : '',
@@ -52,7 +57,7 @@ export function normalizar(d) {
 export const vazio = () => normalizar({ semestres: [] });
 
 const ler = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-export const cfg = { clientId: '', tema: '', base: '', ...ler(CFG) };
+export const cfg = { clientId: '', tema: '', base: '', docs: {}, ...ler(CFG) };
 export const salvarCfg = () => localStorage.setItem(CFG, JSON.stringify(cfg));
 export const estado = { d: null };
 export function carregar() { const g = ler(CHAVE); try { estado.d = g ? normalizar(g) : null; } catch { estado.d = null; } }

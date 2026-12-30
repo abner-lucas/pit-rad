@@ -1,6 +1,7 @@
 // Ligação com a pasta "PIT RAD": no Google Drive e/ou no computador. As duas têm os mesmos métodos.
 import { EIXOS, PASTA_AFASTAMENTO } from './regras.js';
 import { ID_SEMESTRE } from './calculo.js';
+import { podeGravar } from './documentos.js';
 
 export const ARQ_DADOS = 'pit-rad-dados.json';
 export const NOME_RAIZ = 'PIT RAD';
@@ -133,6 +134,10 @@ export function criarDrive({ clientId, raizId }) {
     linkSemestre(sem) { return ids.has(sem) ? `https://drive.google.com/drive/folders/${ids.get(sem)}` : null; },
     async lerDados() { const f = await arqDados(); return f ? (await pedir(`${API}/${f.id}?alt=media`)).text() : null; },
     async gravarDados(texto) { const f = await arqDados(); await enviarCorpo(f ? {} : { name: ARQ_DADOS, parents: [raiz] }, new Blob([texto], { type: 'application/json' }), f?.id); },
+    async gravarDocumento(sem, nome, texto) {
+      const pai = await idDaPasta(sem, true); const f = (await filhos(pai)).find((i) => i.name.normalize('NFC') === nome);
+      if (podeGravar(f ? await (await pedir(`${API}/${f.id}?alt=media`)).text() : null, texto)) await enviarCorpo(f ? {} : { name: nome, parents: [pai] }, new Blob([texto], { type: 'text/markdown' }), f?.id);
+    },
     sair() { if (token) google.accounts.oauth2.revoke(token); token = null; },
   };
 }
@@ -181,6 +186,11 @@ export function criarLocal(raiz) {
     linkSemestre() { return null; },
     async lerDados() { try { return await (await (await raiz.getFileHandle(ARQ_DADOS)).getFile()).text(); } catch (e) { if (e.name === 'NotFoundError') return null; throw e; } },
     async gravarDados(texto) { const w = await (await raiz.getFileHandle(ARQ_DADOS, { create: true })).createWritable(); await w.write(texto); await w.close(); },
+    async gravarDocumento(sem, nome, texto) {
+      const d = await abrir([sem], true); let atual = null;
+      try { atual = await (await (await d.getFileHandle(nome)).getFile()).text(); } catch (e) { if (e.name !== 'NotFoundError') throw e; }
+      if (podeGravar(atual, texto)) { const w = await (await d.getFileHandle(nome, { create: true })).createWritable(); await w.write(texto); await w.close(); }
+    },
     sair() { ligada = false; return esquecerPasta(); },
   };
 }

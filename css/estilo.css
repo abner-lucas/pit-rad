@@ -216,7 +216,7 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--forte); }
 .obs { padding: .9rem 0 .4rem; display: grid; justify-items: start; }
 .total-geral { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; max-width: none; font-size: 1.15rem; font-weight: 650; border-top: 3px solid var(--tinta); padding-top: .9rem; } .total-geral strong { font-size: 1.5rem; font-stretch: 85%; text-align: right; }
 .dados { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .9rem 1.5rem; } .dados dt { font-size: .86rem; color: var(--texto2); } .dados dd { font-weight: 600; overflow-wrap: anywhere; }
-.campos.folgados { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+.campos.folgados { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); } #a-atendimento .campos { align-items: start; }
 .campos.situacao { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); align-items: start; }
 .rad { display: grid; gap: .8rem; padding: 1.2rem 0; border-bottom: 1px solid var(--linha); grid-template-columns: minmax(0, 1fr); }
 .rad-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; } .rad-topo p { flex: none; color: var(--texto2); }

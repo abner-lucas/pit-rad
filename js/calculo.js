@@ -110,6 +110,13 @@ export const naoFeita = (s, a) => pitAprovado(s) && a.executado === 0;
 // O semestre visto pelo que foi executado, para conferir o RAD com as mesmas regras do PIT.
 export const comoExecutado = (s) => ({ ...s, atividades: s.atividades.filter((a) => a.executado !== 0).map((a) => ({ ...a, horas: a.executado, extra: false, certeza: 'proposta' })) });
 
+export const dataBR = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
+const minutos = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+export const horasAtendimento = (l) => arred(soma(l.filter((a) => a.inicio && a.fim), (a) => Math.max(0, minutos(a.fim) - minutos(a.inicio)) / 60));
+export const resumoAtendimento = (s) => { const l = s.atendimentos; const n = l.filter((a) => a.diario).length; return `${l.length} ${l.length === 1 ? 'atendimento' : 'atendimentos'}, ${fmt(horasAtendimento(l))}h no semestre; ${n} no diário.`; };
+// O plano de disciplina é um só no ano: a mesma turma nos dois semestres tem o mesmo horário. PIT aprovado não muda.
+export const turmasVinculadas = (semestres, s, t) => semestres.filter((x) => x === s || (x.id.slice(0, 4) === s.id.slice(0, 4) && !pitAprovado(x))).flatMap((x) => x.turmas.filter((y) => y === t || (t.codigo && y.codigo === t.codigo && y.turma === t.turma)));
+
 export function auditarProvas(s) {
   if (s.situacao === 'afastamento') return s.arquivosAfastamento?.length ? [] : [{ nivel: 'erro', texto: 'Falta vincular o arquivo da portaria de afastamento.' }];
   const r = [];
@@ -117,6 +124,8 @@ export function auditarProvas(s) {
     if (!entra(a) || naoFeita(s, a)) continue;
     if (a.prova !== 'ok') r.push({ nivel: a.prova === 'parcial' ? 'alerta' : 'erro', texto: `${a.titulo}: ${a.prova === 'parcial' ? 'comprovante incompleto' : 'sem comprovante'}.`, ref: porId[a.tipo]?.ref, ativ: a.id });
   }
+  const fora = (s.atendimentos || []).filter((a) => !a.diario).length;
+  if (fora) r.push({ nivel: 'alerta', texto: `Atendimento intraescolar: ${fora} de ${s.atendimentos.length} sem anotação no diário. Pergunte à DE se ainda dá para anotar ou que documento ela aceita.`, ref: 'IN 01/2022, art. 15, II', ativ: 'atendimento' });
   return refs(s, r);
 }
 // O RAD precisa cumprir a norma, não repetir o PIT. A diferença para o PIT é só informação.
