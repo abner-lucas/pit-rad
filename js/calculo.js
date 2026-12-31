@@ -1,5 +1,5 @@
 // Contas do PIT/RAD. Sem tela e sem rede, para poder testar.
-import { SEMANAS, NORMAS, CONFERIDA_ATE, REGIMES, refDa, PERFIS, EIXOS, CATALOGO, porId, TIPOS_AMPLIADO, TIPOS_INOVACAO, INCISOS, ITEM_DO_TIPO, FORA_DO_PIT } from './regras.js';
+import { SEMANAS, NORMAS, CONFERIDA_ATE, REGIMES, refDa, PERFIS, EIXOS, CATALOGO, porId, TIPOS_AMPLIADO, TIPOS_INOVACAO, INCISOS, ITEM_DO_TIPO, ITEM_NO_SIGAA, SITUACAO_194, FORA_DO_PIT } from './regras.js';
 
 export const arred = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export const fmt = (n) => arred(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -34,13 +34,17 @@ const soma = (l, f) => arred(l.reduce((t, i) => t + (f(i) || 0), 0));
 
 // extra: lançada depois da aprovação do PIT. Não tem horas planejadas, só executadas.
 export const soPlano = (s) => ({ ...s, atividades: s.atividades.filter((a) => !a.extra) });
+// O que vai para o PIT no SIGAA: atividade a confirmar espera a decisão do docente. PIT aprovado fica como foi aprovado.
+export const paraLancar = (s) => (pitAprovado(s) ? soPlano(s) : { ...s, atividades: s.atividades.filter((a) => !a.extra && a.certeza !== 'confirmar') });
 // Completo sugere as horas da atividade, Falta vale 0 e Incompleto fica null até o docente informar.
 export function comprovadasDe(a) {
   if (a.prova === 'falta') return 0;
   return a.comprovadas ?? (a.prova === 'ok' ? a.executado ?? a.horas ?? null : null);
 }
 
-export const horasTurmas = (s) => Math.round(soma(s.turmas.filter((t) => t.conta), (t) => t.chSemestre / SEMANAS) * 10) / 10;
+// Como o SIGAA calcula: horas inteiras por turma, soma ÷ 20, arredondada para cima.
+const chTurmas = (s) => soma(s.turmas.filter((t) => t.conta), (t) => Math.floor(t.chSemestre));
+export const horasTurmas = (s) => Math.ceil(chTurmas(s) / SEMANAS);
 
 export function totais(s) {
   const todas = s.atividades;
@@ -93,7 +97,7 @@ export function auditar(s, regime = 40) {
     add('alerta', c && c.eixo !== a.eixo ? `${a.titulo}: no formulário, este tipo fica em ${EIXOS[c.eixo].nome}. Troque o eixo ou o tipo.` : `${a.titulo}: não tem item no formulário. Escolha o inciso em Editar ou confirme com a DE onde lançar.`, 'Res. 779/2022, art. 34, p. 14', a.id);
   }
   const quebradas = s.atividades.filter((a) => entra(a) && a.horas % 1).length;
-  if (quebradas) add('dica', `${quebradas > 1 ? `${quebradas} atividades têm` : '1 atividade tem'} fração de hora. Nos PITs já enviados, o SIGAA mostra só horas inteiras.`);
+  if (quebradas) add('alerta', `${quebradas > 1 ? `${quebradas} atividades têm` : '1 atividade tem'} fração de hora. O SIGAA só aceita horas inteiras.`);
   for (const a of s.atividades.filter((i) => !i.fora)) {
     if (a.remunerada && a.tipo !== 'produtividade') add('dica', `${a.titulo}: atividade paga, fora da soma.`, 'Res. 779/2022, art. 47, p. 15', a.id);
     else if (a.horas == null) add('alerta', `${a.titulo}: falta definir as horas.`, porId[a.tipo]?.ref, a.id);
@@ -139,6 +143,7 @@ export function auditarRad(s, regime = 40) {
     else if (a.executado > a.horas) p(`${fmt(a.executado - a.horas)}h acima do PIT aprovado.`, 'dica');
     else if (a.executado < a.horas && !a.justificativa?.trim()) p(`${fmt(a.horas - a.executado)}h abaixo do PIT aprovado. Uma justificativa ajuda na análise da coordenação.`, 'dica');
   }
+  if (s.mudancaFormacao) r.push({ nivel: 'dica', texto: 'Houve mudança de formação: o RAD também pede o diploma ou certificado do curso novo.' });
   const extras = s.atividades.filter((a) => entra(a) && a.extra);
   if (extras.length) r.push({ nivel: 'alerta', texto: `Fora do PIT aprovado: ${extras.map((a) => a.titulo).join('; ')}. ${FORA_DO_PIT[s.norma].texto}`, ref: FORA_DO_PIT[s.norma].ref, ativ: extras[0].id });
   // Com horas ainda por informar, a soma e as faixas do grupo dariam erro falso.
@@ -156,10 +161,10 @@ export function grupoIndicado(s) {
 export function memoria(s, regime = 40) {
   const t = totais(s); const f = s.norma === '779' ? PERFIS[s.perfil] : null; const vale = s.turmas.filter((x) => x.conta);
   const dentro = (v, [a, b]) => v >= a && v <= b; const faixa = (x) => (f ? `${x[0]} a ${x[1]}h` : ''); const ref = f?.ref || '';
-  const demais = s.atividades.filter((a) => entra(a) && !['aulas', 'preparacao', 'reunioes'].includes(a.tipo) && a.horas); const resto = soma(demais, horasDe); const ch = soma(vale, (x) => x.chSemestre);
+  const demais = s.atividades.filter((a) => entra(a) && !['aulas', 'preparacao', 'reunioes'].includes(a.tipo) && a.horas); const resto = soma(demais, horasDe); const ch = chTurmas(s);
   const livre = f?.reunioes == null || s.perfil === 'cd12';
   return [
-    { nome: 'Aulas', conta: vale.length && horasTurmas(s) === t.aulas ? `${fmt(ch)}h das turmas ÷ ${SEMANAS} semanas = ${fmt(ch / SEMANAS)}h${arred(ch / SEMANAS) === t.aulas ? '' : `, arredondado para ${fmt(t.aulas)}h`}` : 'horas informadas no PIT', valor: t.aulas, limite: f ? faixa(f.aulas) : '', ok: f ? dentro(t.aulas, f.aulas) : null, ref },
+    { nome: 'Aulas', conta: vale.length && horasTurmas(s) === t.aulas ? `${fmt(ch)}h das turmas ÷ ${SEMANAS} semanas = ${fmt(ch / SEMANAS)}h${arred(ch / SEMANAS) === t.aulas ? '' : `, arredondado para cima: ${fmt(t.aulas)}h`}` : 'horas informadas no PIT', valor: t.aulas, limite: f ? faixa(f.aulas) : '', ok: f ? dentro(t.aulas, f.aulas) : null, ref },
     { nome: 'Preparação e atendimento', conta: `aulas − reuniões = ${fmt(t.aulas)}h − ${fmt(t.reunioes)}h = ${fmt(preparacaoIdeal(s))}h`, valor: t.preparacao, limite: f ? faixa(f.preparacao) : '', ok: f ? dentro(t.preparacao, f.preparacao) && preparacaoIdeal(s) === t.preparacao : null, ref: f ? 'IN 01/2022, art. 15, §1º, p. 10' : '' },
     { nome: 'Reuniões', conta: 'horas informadas no PIT', valor: t.reunioes, limite: livre ? '' : `até ${f.reunioes}h`, ok: livre ? null : t.reunioes <= f.reunioes, ref },
     { nome: 'Demais atividades', conta: demais.length ? `${demais.map((a) => fmt(a.horas)).join(' + ')} = ${fmt(resto)}h` : 'nenhuma lançada', valor: resto, limite: f ? faixa(f.restante) : '', ok: f ? dentro(resto, f.restante) : null, ref },
@@ -191,7 +196,7 @@ function incisoDe(s, a) {
 // "Atividades Definidas" de um eixo, na ordem do formulário, com as atividades e turmas dentro de cada item.
 export function itensDoEixo(s, eixo) {
   const [art, textos] = INCISOS[s.norma][eixo]; const ativs = s.atividades.filter((a) => a.eixo === eixo); const res = NORMAS[s.norma].resolucao;
-  const mk = (chave, ref, texto, l, tipo, inciso) => ({ chave, ref, texto, tipo, inciso, ativs: l, horas: soma(l, horasDe), executado: soma(l.filter(entra), (a) => a.executado) });
+  const mk = (chave, ref, texto, l, tipo, inciso) => ({ chave, ref, texto, tipo, inciso, noSigaa: ITEM_NO_SIGAA[s.norma][chave] || '', ativs: l, horas: soma(l, horasDe), executado: soma(l.filter(entra), (a) => a.executado) });
   const itens = textos.map((t, i) => { const [texto, ref] = Array.isArray(t) ? t : [t, `${art} - ${ROMANO[i + 1]}`]; return mk(`${eixo}-${i + 1}`, `${res} - ${ref}`, texto, ativs.filter((a) => incisoDe(s, a) === i + 1), CATALOGO.find((c) => c.eixo === eixo && ITEM_DO_TIPO[s.norma][c.id] === i + 1)?.id, i + 1); });
   const soltos = ativs.filter((a) => incisoDe(s, a) == null); const naIN = (a) => s.norma === '779' && porId[a.tipo]?.eixo === eixo;
   for (const c of new Set(soltos.filter(naIN).map((a) => a.tipo))) itens.push(mk(`${eixo}-${c}`, porId[c].ref, porId[c].nome, soltos.filter((a) => a.tipo === c), c));
@@ -211,6 +216,22 @@ export const nomeTurma = (s, t) => `[SIGAA] ${t.turma} (${s.id.replace('.', '/')
 export const obsSugerida = (s, eixo) => itensDoEixo(s, eixo).map((i) => [i, i.ativs.filter((a) => entra(a) && a.horas && !['aulas', 'preparacao', 'reunioes'].includes(a.tipo))]).filter(([, l]) => l.length)
   .map(([i, l]) => `${i.ref.split(' - ').slice(1).join(', ') || 'Outras'}: ${l.map((a) => `${a.titulo} (${fmt(a.horas)}h)`).join('; ')}.`).join('\n');
 export const obsRad = (s, eixo) => [s.obs?.[`rad-${eixo}`], ...s.atividades.filter((a) => a.eixo === eixo && entra(a) && a.justificativa?.trim()).map((a) => `${a.titulo}: ${a.justificativa.trim()}`)].filter(Boolean).join('\n');
+
+// O que fazer em cada tela do SIGAA, com os valores do semestre. Telas vistas em 31/12/2026.
+export function passosSigaa(s, rad, formacoes = []) {
+  const linha = `na linha ${s.id.replace('.', '/')}`; const af = s.situacao === 'afastamento'; const t = totais(paraLancar(s)); const novas = formacoes.filter((f) => f.desde === s.id).map((f) => [f.nivel, f.curso].filter(Boolean).join(', '));
+  if (rad) return [`No Portal do Docente, abra o menu PIT/RAD, entre em RAD e, ${linha}, clique em Cadastrar RAD. O SIGAA só abre com o PIT aprovado e homologado.`,
+    ...(af ? ['Mantenha as horas em 0 e cole o texto do afastamento em Observações do eixo Ensino.'] : ['Confira as horas executadas de cada item: elas já vêm preenchidas. Troque as que forem diferentes desta folha.', 'Cole as observações de cada eixo.']),
+    'Clique em Salvar e Prosseguir para Comprovação só depois de revisar. Essa tela não tem botão de rascunho.',
+    af ? 'Anexe a portaria.' : `Anexe os comprovantes de cada atividade${s.mudancaFormacao ? ' e o diploma ou certificado da formação nova' : ''}.`];
+  return [`No Portal do Docente, abra o menu PIT/RAD, entre em PIT e, ${linha}, clique em Cadastrar PIT. Se já houver rascunho, clique em Alterar/Retificar PIT.`,
+    `Em Situação Funcional, marque "${s.norma === '779' ? PERFIS[s.perfil].sigaa : SITUACAO_194}"${s.norma === '779' ? '' : ' ou a opção do seu regime ou cargo'}. Sem isso, o SIGAA não abre os eixos.`,
+    `Em "Houve mudança de formação?", marque ${s.mudancaFormacao ? `Sim${novas.length ? ` e inclua: ${novas.join('; ')}` : ''}` : 'Não'}.`,
+    ...(af ? ['Abra o eixo Ensino, cole o texto do afastamento em Observações e clique em Ok. As horas ficam em 0.'] : [
+      `Abra o eixo Ensino. As aulas já vêm somadas pelas turmas: devem dar ${fmt(t.aulas)}h. ${s.norma === '779' ? 'A preparação também vem preenchida' : 'A preparação é você que escolhe'}: ${fmt(t.preparacao)}h.`,
+      'Em cada eixo, escolha as horas dos itens desta folha, cole as observações e clique em Ok.', `Confira o total planejado: ${fmt(t.planejado)}h.`]),
+    'Salvar e Continuar Depois guarda o rascunho. Salvar e Finalizar envia para análise: use só depois de revisar.'];
+}
 
 // Limite semanal da atividade. Aulas e preparação usam o máximo do grupo; o de TCC é por turma e não gera excesso aqui.
 export function limiteDe(s, a) {
@@ -270,7 +291,7 @@ export function continuaveis(semestres, base, { id, inicio }) {
   });
 }
 // Turma anual do primeiro semestre segue no segundo do mesmo ano.
-export const turmasAnuais = (semestres, id) => (id.endsWith('.2') ? (semestres.find((s) => s.id === id.replace('.2', '.1'))?.turmas || []).filter((t) => /\banual\b/i.test(t.obs) || (t.chSemestre > 0 && numero(t.chTotal) === t.chSemestre * 2)) : []);
+export const turmasAnuais = (semestres, id) => (id.endsWith('.2') ? (semestres.find((s) => s.id === id.replace('.2', '.1'))?.turmas || []).filter((t) => /\banual\b/i.test(t.obs) || (t.chSemestre > 0 && Math.floor(numero(t.chTotal) / 2) === Math.floor(t.chSemestre))) : []);
 
 export function prazos(s, seguinte) {
   const mais = (iso, d) => { if (!iso) return null; const x = new Date(iso + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };

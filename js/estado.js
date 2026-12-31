@@ -10,7 +10,7 @@ const um = (v, opcoes, padrao) => (opcoes.includes(v) ? v : padrao);
 const link = (v) => (/^https:\/\//.test(v || '') ? txt(v, 500) : '');
 const data = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '');
 export const NIVEIS = ['Graduação', 'Especialização', 'Mestrado', 'Doutorado', 'Pós-doutorado'];
-export const formacao = (f = {}) => ({ id: txt(f.id, 20).replace(/\W/g, '') || novoId(), nivel: um(f.nivel, NIVEIS, NIVEIS[0]), subtipo: txt(f.subtipo, 60), curso: txt(f.curso, 200) });
+export const formacao = (f = {}) => ({ id: txt(f.id, 20).replace(/\W/g, '') || novoId(), nivel: um(f.nivel, NIVEIS, NIVEIS[0]), subtipo: txt(f.subtipo, 60), curso: txt(f.curso, 200), desde: ID_SEMESTRE.test(f.desde) ? f.desde : '' });
 export const ESTADOS = ['rascunho', 'enviado', 'aprovado', 'homologado'];
 
 export function atividade(a = {}) {
@@ -68,10 +68,13 @@ export { CHAVE };
 
 // Aprovar guarda os dados do docente daquele momento; reabrir volta a usar os atuais.
 export function mudarSituacao(s, doc, v, docente) {
+  // O que estava a confirmar não foi no PIT do SIGAA: vai para o RAD como atividade fora do PIT, e volta ao plano se ele for reaberto.
+  if (doc === 'pit' && fechado(v) !== fechado(s.pit)) for (const a of s.atividades.filter((i) => i.certeza === 'confirmar' && !i.fora)) { if (fechado(v)) Object.assign(a, { extra: true, executado: a.executado ?? a.horas, horas: null }); else if (a.extra) { incluirNoPlano(a); a.executado = null; } }
   s[doc] = v; if (fechado(v)) s.retratos[doc] ??= retrato(docente); else delete s.retratos[doc];
   if (doc === 'pit' && !fechado(v)) mudarSituacao(s, 'rad', 'rascunho', docente);
 }
-export const docenteDe = (s, doc, docente) => ({ ...docente, ...s.retratos[doc], tipoRegime: s.tipoRegime });
+// Formação com semestre de início não aparece nos semestres anteriores a ele.
+export function docenteDe(s, doc, docente) { const d = { ...docente, ...s.retratos[doc], tipoRegime: s.tipoRegime }; return { ...d, formacoes: d.formacoes.filter((f) => !f.desde || f.desde <= s.id) }; }
 // O regime é de cada semestre. Se o grupo escolhido não existe nele, vai para o primeiro do regime.
 export function mudarRegime(s, v) { s.tipoRegime = v; if (PERFIS[s.perfil].regime !== regimeDe(s)) s.perfil = perfisDo(regimeDe(s))[0][0]; }
 // Atividade que segue em outro semestre: sem comprovantes nem horas executadas, e com a origem anotada.

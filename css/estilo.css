@@ -294,7 +294,7 @@ pre { white-space: pre-wrap; font: inherit; font-size: .94rem; background: var(-
   .vizinhos { margin-left: 0; width: 100%; justify-content: space-between; }
   .etapas { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem .4rem; }
   .abas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--linha); border: 1px solid var(--linha); border-radius: 4px; overflow: hidden; }
-  .abas a, .abas a:first-child { background: var(--fundo); text-align: center; padding: .75rem .2rem; font-size: .95rem; } .abas a::after, .abas a:first-child::after { inset: auto 0 0; }
+  .abas a, .abas a:first-child { background: var(--fundo); text-align: center; padding: .75rem .2rem; font-size: .95rem; white-space: normal; display: grid; place-content: center; } .abas a::after, .abas a:first-child::after { inset: auto 0 0; }
   .item { gap: 0 .8rem; } .ativ { grid-template-columns: 1.25rem minmax(0, 1fr) auto; } .ativ-nome { grid-column: 2 / -1; } .ativ .horas { grid-column: 2; width: 6.4rem; }
   .turmas li { grid-template-columns: 1.25rem minmax(0, 1fr) auto; } .turmas p { grid-column: 2 / -1; } .turmas .n { grid-column: 2; text-align: left; }
   .numeros { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; width: 100%; } .numeros dt { font-size: .82rem; }
@@ -365,6 +365,8 @@ select:disabled, input:disabled, textarea[readonly] { background: var(--vaga); b
 .comprovadas { justify-content: flex-end; } .comprovadas input:not([type=checkbox]) { width: 5rem; }
 .rad-campos .comprovadas { justify-content: flex-start; margin-top: .25rem; }
 .filtros { flex-wrap: wrap; } .filtros button { padding: .4rem .9rem; }
+.item-nome small { display: block; color: var(--texto2); }
+.passos { max-width: 80ch; } .folha .link { text-align: left; }
 .contas-saldo { display: grid; gap: .4rem; font-size: .94rem; max-width: 80ch; padding-bottom: .6rem; }
 .tarefas .caixa span { min-width: 0; }
 

@@ -24,45 +24,53 @@ export const EIXOS = {
   extensao: { nome: 'Extensão', pasta: '3 - Extensão' },
   gestao: { nome: 'Gestão', pasta: '4 - Gestão' },
 };
+// Nomes dos eixos e itens que a tela do SIGAA mostra de outro jeito (telas vistas em 31/12/2026).
+const EIXOS_779 = { pesquisa: 'Pesquisa e/ou Inovação', gestao: 'Gestão e representação institucional' };
+export const eixoNoSigaa = (norma, x) => (norma === '779' && EIXOS_779[x]) || EIXOS[x].nome;
+export const ITEM_NO_SIGAA = {
+  779: { 'ensino-8': 'No SIGAA, este item vem dividido de a) a e).', 'gestao-2': 'No SIGAA, escolha a linha: a) CD, b) FG ou c) FCC.', 'gestao-4': 'A tela do SIGAA não mostra este item. Confirme com a Direção de Ensino onde lançar.' },
+  194: { 'ensino-7': 'No SIGAA, este item vem dividido em b), c) e d).', 'pesquisa-3': 'No SIGAA, escolha a linha: a) periódico indexado Qualis ou b) eventos científicos.', 'pesquisa-12': 'No SIGAA, escolha a linha: CEUA e Humanos, presidente ou membro do Comitê Científico.', 'gestao-4': 'No SIGAA, este item vem dividido nos incisos I a V do art. 22.' },
+};
+export const SITUACAO_194 = '40h ou DE - Em atividades de ensino e/ou pesquisa e/ou inovação e/ou extensão';
 export const PASTA_AFASTAMENTO = '0 - Afastamento';
 
 // Anexo I da Res. 779/2022 (tabela final) e arts. 21 a 27.
 export const PERFIS = {
   geral: {
-    nome: '40h (art. 23)', regime: 40, aulas: [14, 16], preparacao: [12, 14], reunioes: 2, restante: [8, 12],
+    nome: 'Perfil 2, 40h (art. 23)', sigaa: 'Perfil 2: 40h/DE inclusive em Lato Sensu (Res. 779/2022, Art. 23)', regime: 40, aulas: [14, 16], preparacao: [12, 14], reunioes: 2, restante: [8, 12],
     quando: 'Ensino com pesquisa básica, gestão e até 2 atividades extensionistas sem coordenação.',
     ref: RES('art. 23', 10),
   },
   ampliado: {
-    nome: '40h (art. 23, §1º)', regime: 40, aulas: [10, 12], preparacao: [8, 10], reunioes: 2, restante: [16, 20],
+    nome: 'Perfil 3, 40h (art. 23, §1º)', sigaa: 'Perfil 3: 40h/DE com até 2 atividades extensionistas (Res. 779/2022, Art. 23, § 1º)', regime: 40, aulas: [10, 12], preparacao: [8, 10], reunioes: 2, restante: [16, 20],
     quando: 'Até 2 atividades extensionistas, podendo ser só 1 se for coordenação. Ou pesquisa com orientação de alunos em projetos, captação de parceiros financeiros ou stricto sensu em outra instituição.',
     ref: RES('art. 23, §1º', 11),
   },
   inovacao: {
-    nome: '40h (art. 23, §2º)', regime: 40, aulas: [8, 10], preparacao: [6, 8], reunioes: 2, restante: [20, 24],
+    nome: 'Perfil 4, 40h (art. 23, §2º)', sigaa: 'Perfil 4: 40h/DE com 3 ou mais atividades extensionistas (Res. 779/2022, Art. 23, § 2º)', regime: 40, aulas: [8, 10], preparacao: [6, 8], reunioes: 2, restante: [20, 24],
     quando: '3 ou mais atividades extensionistas, com coordenação em pelo menos uma. Ou pesquisa aplicada e inovação em parceria, propriedade intelectual e gestão de Polo ou Maker.',
     ref: RES('art. 23, §2º', 11),
   },
   stricto: {
-    nome: '40h, atuação no stricto sensu (art. 24)', regime: 40, aulas: [10, 12], preparacao: [8, 10], reunioes: 2, restante: [16, 20],
+    nome: 'Perfil 5, 40h, atuação no stricto sensu (art. 24)', sigaa: 'Perfil 5: 40h/DE atuando no Stricto Sensu (Res. 779/2022, Art. 24)', regime: 40, aulas: [10, 12], preparacao: [8, 10], reunioes: 2, restante: [16, 20],
     quando: 'Participa de programa de pós-graduação stricto sensu do IFPA reconhecido pela CAPES.',
     ref: RES('art. 24', 11),
   },
   coordenacao: {
-    nome: '40h, coordenador de curso (art. 25)', regime: 40, aulas: [8, 10], preparacao: [6, 8], reunioes: 2, restante: [20, 24],
+    nome: 'Perfil 6, 40h, coordenador de curso (art. 25)', sigaa: 'Perfil 6: 40h/DE atuando em coordenação de curso (Res. 779/2022, Art. 25)', regime: 40, aulas: [8, 10], preparacao: [6, 8], reunioes: 2, restante: [20, 24],
     quando: 'Coordena curso ou exerce gestão acadêmica ou administrativa, com ou sem função gratificada. O texto do art. 25 aceita preparação de até 10h; a tabela do anexo, até 8h.',
     ref: RES('art. 25', 12),
   },
   cd34: {
-    nome: '40h, CD3/CD4 (art. 26)', regime: 40, aulas: [4, 6], preparacao: [2, 4], reunioes: 2, restante: [28, 32],
+    nome: 'Perfil 7, 40h, CD3/CD4 (art. 26)', sigaa: 'Perfil 7: 40h/DE com CD3/CD4 (Res. 779/2022, Art. 26)', regime: 40, aulas: [4, 6], preparacao: [2, 4], reunioes: 2, restante: [28, 32],
     quando: 'Ocupa cargo de direção CD3 ou CD4.', ref: RES('art. 26', 12),
   },
   cd12: {
-    nome: '40h, reitor, pró-reitor e diretor-geral (art. 27)', regime: 40, aulas: [0, 40], preparacao: [0, 40], reunioes: 40, restante: [0, 40],
+    nome: 'Perfil 8, 40h, reitor, pró-reitor e diretor-geral (art. 27)', sigaa: 'Perfil 8: 40h/DE atuando com Reitor/Pró-reitor/Diretor Geral (Res. 779/2022, Art. 26)', regime: 40, aulas: [0, 40], preparacao: [0, 40], reunioes: 40, restante: [0, 40],
     quando: 'Pode dedicar as 40h à gestão. Aula, pesquisa e extensão são opcionais.', ref: RES('art. 27', 13),
   },
   parcial: {
-    nome: '20h (art. 21)', regime: 20, aulas: [10, 12], preparacao: [8, 10], reunioes: null, restante: [0, 0],
+    nome: 'Perfil 1, 20h (art. 21)', sigaa: 'Perfil 1: 20h (Res. 779/2022, Art. 21)', regime: 20, aulas: [10, 12], preparacao: [8, 10], reunioes: null, restante: [0, 0],
     quando: 'Regime de 20h semanais. As 8 a 10h de preparação já incluem as reuniões.', ref: RES('art. 21', 10),
   },
 };
@@ -87,7 +95,7 @@ export const TIPOS_INOVACAO = ['transferencia', 'patente', 'desenho', 'software'
 
 export const CALCULOS = [
   ['Horas por semana', 'carga horária no semestre ÷ 20 semanas', 'Exemplo: 40h ÷ 20 = 2h por semana.', IN('art. 4º', 3)],
-  ['Aulas', 'soma da carga horária das turmas no semestre ÷ 20', 'Turma anual entra com metade da carga horária em cada semestre. O resultado é arredondado para uma casa decimal.', IN('arts. 4º e 15, I', 3)],
+  ['Aulas', 'soma da carga horária das turmas no semestre ÷ 20', 'Conta feita como no SIGAA: a turma anual entra com metade da carga horária, sem a fração, e o resultado sobe para a hora inteira. O SIGAA soma todas as turmas do semestre, inclusive FIC, especialização e PLE.', IN('arts. 4º e 15, I', 3)],
   ['Preparação e atendimento', 'horas de aula − horas de reunião', 'Preparação e reuniões, juntas, são iguais às aulas. De 1 a 2h são de atendimento ao aluno.', IN('art. 15, §§1º e 2º', 10)],
   ['Reuniões', 'até 2h por semana', 'No regime de 20h, as reuniões já estão dentro da preparação.', RES('arts. 21 e 23 a 26', 10)],
   ['Demais atividades', 'regime − aulas − preparação − reuniões', 'Orientação, projetos de ensino, pesquisa, extensão, gestão e representação.', RES('Anexo', 17)],
@@ -201,6 +209,7 @@ export const DUVIDAS = [
   ['Quantas aulas preciso ter?', 'No regime de 40h, com ou sem dedicação exclusiva, de 14 a 16h por semana. No de 20h, de 10 a 12h. Os outros grupos da tabela aceitam menos, se a atividade que justifica o grupo estiver registrada e comprovada.', RES('art. 23 e Anexo I', 10)],
   ['Quanto lanço de preparação e de reuniões?', 'As duas juntas devem ser iguais às horas de aula. Com 14h de aula, por exemplo, são 12h de preparação e 2h de reuniões.', IN('art. 15, §1º', 10)],
   ['Não atingi o mínimo de aulas. E agora?', 'A coordenação devolve o PIT para replanejar com você. As saídas são curso FIC, componente isolado ou projeto de ensino com aulas (horário fixo, no mínimo 20h no semestre, com diário). Se nada disso for possível, peça à Direção de Ensino a declaração de que não há aulas.', RES('art. 32', 13)],
+  ['O SIGAA aceita hora quebrada?', 'Não. Cada item é uma lista de horas inteiras. As aulas são calculadas pelo sistema, que arredonda para cima. Nos demais itens, escolha a hora inteira que o comprovante sustenta.', 'Formulário do PIT no SIGAA, visto em 31/12/2026'],
   ['Atividade com bolsa conta nas 40 horas?', 'Não. Atividade paga fica fora da jornada. A exceção é a bolsa de produtividade do CNPq.', RES('art. 47', 15)],
   ['O que comprova as aulas?', 'O Extrato Online do SIGAA, emitido depois de consolidar a turma.', IN('art. 15, I', 8)],
   ['O que comprova a preparação de aulas?', 'O Diário de Classe de cada componente. O atendimento ao aluno é anotado no próprio diário, com os alunos e a metodologia.', IN('art. 15, II', 9)],
@@ -211,7 +220,7 @@ export const DUVIDAS = [
   ['Qual o prazo do PIT?', 'O calendário do campus define o período, que nunca é menor que 10 dias. O PIT deve estar homologado até 30 dias depois do início do semestre.', IN('arts. 2º e 3º', 2)],
   ['Qual o prazo do RAD?', 'O RAD deve estar homologado até 30 dias depois do início do semestre seguinte.', IN('art. 8º, §3º', 5)],
   ['Perdi o prazo. O que acontece?', 'Você é notificado e tem 5 dias para justificar por processo. Com a justificativa aceita, o prazo reabre por até 48 horas. Sem ela, há desconto das horas de apoio ao ensino de 30 dias, e o preenchimento continua obrigatório.', IN('arts. 3º e 8º', 3)],
-  ['Quando posso preencher o RAD?', 'Depois que o PIT for aprovado. O SIGAA só libera o formulário do RAD para quem tem o PIT aprovado, porque o RAD presta contas do que foi planejado.', IN('art. 6º, §1º', 4)],
+  ['Quando posso preencher o RAD?', 'Depois que o PIT for aprovado e homologado. Antes disso, o SIGAA mostra um aviso e não abre o formulário do RAD.', IN('art. 6º, §1º', 4)],
   ['O RAD precisa ser igual ao PIT?', 'As normas não exigem as mesmas horas. O PIT é um instrumento de planejamento e o RAD relata o que foi executado, com comprovantes. A IN diz que cabe ao docente executar o que planejou, então vale justificar o que ficou de fora. Ela não trata de atividade feita fora do PIT: confirme com a Direção de Ensino.', `${RES('arts. 34 e 37', 14)}. ${IN('arts. 5º a 7º', '4 e 5')}`],
   ['Estou afastado. Preciso preencher?', 'Sim. No afastamento por todo o semestre, preencha o PIT informando a condição e a portaria ou o processo. Se o afastamento começou no meio, o RAD cobre o período trabalhado.', IN('art. 2º, §5º e art. 6º, §3º', 2)],
   ['Posso lançar aula em stricto sensu de outra instituição?', 'Sim, com documento assinado pela coordenação do programa, informando a disciplina, a carga horária e o semestre.', IN('art. 32', 15)],
